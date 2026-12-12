@@ -4,7 +4,7 @@ import { VBAO_THETA_MIN, VBAO_THETA_STEP } from './vbaoThetaConstants'
 /**
  * Reference/debug sector center angles in radians, indexed by sector `k ∈ [0, SECTOR_COUNT)`.
  *
- * Production sectorization uses cosine-measure CDF remapping and reduces by popcount, so these
+ * Production uses a cosine-weighted mask resolve. These
  * tables are intentionally kept outside runtime `src/`.
  */
 export const VBAO_REFERENCE_SECTOR_ANGLES: readonly number[] = Object.freeze(
