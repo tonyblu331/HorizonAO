@@ -1,0 +1,56 @@
+<!doctype html><html lang=en><meta charset=utf-8><meta name=viewport content="width=device-width, initial-scale=1"><title>HorizonAO · Contact study</title>
+<style>
+*{box-sizing:border-box}body{margin:auto;background:#111314;color:#f0f0ec;font:15px Arial,sans-serif;padding:24px 3vw;max-width:1800px}
+header,.line,nav,.cap{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}header{border-bottom:1px solid #3c4143;padding-bottom:16px}b{font-size:22px;letter-spacing:-1px}em{font-style:normal;color:#bdeb8d}small,.score,footer{font:13px monospace;color:#b4bcbb}h1{font-size:clamp(30px,3vw,52px);font-weight:500;letter-spacing:-.05em;margin:22px 0}button,select{font:14px Arial;border:1px solid #3a4040;border-radius:6px;color:#fff;background:#25292a;padding:9px 13px;cursor:pointer}button.on{background:#bdeb8d;color:#152015}button:hover{border-color:#bdeb8d}main{display:grid;grid-template-columns:repeat(3,1fr);gap:22px 13px;margin:18px 0}canvas{display:block;width:100%;aspect-ratio:3/2}section{min-width:0}.cap{margin-bottom:9px;letter-spacing:-.02em;font-size:19px}p{margin:9px 0 0;color:#b5bdbd;line-height:1.35;font-size:14px}.score{letter-spacing:0}footer{border-top:1px solid #353b3a;padding-top:15px;line-height:1.6}#wipe{grid-column:1/-1;width:min(100%,1040px);margin:auto}#wipe div{position:relative;touch-action:pan-y;cursor:ew-resize}#wipe canvas+canvas{position:absolute;top:0;clip-path:inset(0 calc(100% - var(--x)) 0 0)}i{position:absolute;left:var(--x);top:0;bottom:0;width:2px;background:#a3fa56;box-shadow:0 0 2px #111}input{width:100%;accent-color:#bdeb8d}#legend{line-height:1.5}a{color:#bdeb8d} @media(max-width:850px){main{grid-template-columns:1fr}nav{justify-content:start}small,.score{font-size:11px}select{max-width:48%}.cap{font-size:17px}}
+</style>
+<header><b>Horizon<em>AO</em></b><small>CONTACT STUDY　/　768 × 512　/　RADIUS 1</small></header>
+<div class=line><h1 id=title></h1><nav id=tabs></nav></div>
+<div class=line><small id=legend></small><nav id=tools></nav></div>
+<main></main>
+<footer>RMSE measures linear accessibility error for the selected view. Lower is better. Images use linear grayscale. All screen-space runs use full resolution and no history.<br>Embree traced the same mesh with 512 cosine-weighted rays per pixel. The regional tests use full geometry. Rendered frames shown here are stored captures. <a href="https://github.com/tonyblu331/HorizonAO/tree/research/cosine-bitplanes/research/contact">Source and methods</a></footer>
+<script>
+const data=__DATA__,scores=__SCORES__
+const best='areaFastSnapThickPlane'
+const items={
+ ref:['Path reference','Full geometry · 512 rays per pixel'],vbao:['HorizonAO · original','Previous demo · 4 × 8 per side · contrast 1'],default:['HorizonAO · contrast','Same kernel · contrast 1.8'],cortao:['CORTAO','Nilo port · 16 samples · spatial filter'],n8ao:['N8AO','WebGPU port · 16 samples · two denoise passes'],gtao:['GTAO','Three.js r187 · 16 samples'],ssao:['SSAO','Demo spiral · 16 samples'],[best]:['HorizonAO · candidate','Projected area · texel centers · plane filter'],regional:['Regional · fixed','CPU geometry · 32 directions · 4 × 4 groups'],rotated:['Regional · rotated','A different disk rotation per 4 × 4 group'],front:['Front layer','128 rays · visible depth mesh only'],area:['Area alone','Signed angles and area weighting'],areaSnap:['Area + texel centers','At the original thickness of 0.201'],areaSnapThick:['Area + thickness','Thickness 0.30 · no polish'],areaFastSnapThickLitePlane:['Candidate · 16 visits','2 slices × 4 steps per side'],six:['Six counts','Original sampling · fitted resolve'],defaultThickPlane:['Original + same filter','Contrast 1.8 · thickness 0.30 · plane filter'],dense:['Double steps','4 slices × 16 steps per side']}
+const pages=[['Contact study','ref','vbao',best,'cortao','n8ao','regional'],['Screen space','ref',best,'cortao','n8ao','gtao','ssao'],['Ablations','vbao','six','area','areaSnap','areaSnapThick',best],['Geometry','ref','front','regional','rotated',best,'areaFastSnapThickLitePlane']]
+let view=0,tab=0,error=false,left='ref',right=best,epoch=0
+const $=s=>document.querySelector(s)
+async function pixels(k,v){
+ const bytes=Uint8Array.from(atob(data[v][k]),c=>c.charCodeAt(0))
+ return new Uint16Array(await new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream('deflate'))).arrayBuffer())
+}
+function render(c,x,truth,heat){
+ const ctx=c.getContext('2d'), im=ctx.createImageData(768,512)
+ for(let i=0;i<x.length;i++){
+ const d=(x[i]-truth[i])/65535,a=Math.min(1,Math.abs(d)*3),v=Math.round(x[i]/257)
+ const rgb=heat?(d>=0?[20+235*a,23+135*a,25+33*a]:[20+36*a,23+151*a,25+221*a]):[v,v,v]
+ im.data.set([...rgb,255],4*i)
+ }
+ ctx.putImageData(im,0,0)
+}
+function select(side,key){return '<select aria-label="'+side+'" onchange="'+side+'=this.value;paint()">'+Object.entries(items).map(([k,a])=>'<option value="'+k+'" '+(key===k?'selected':'')+'>'+a[0]+'</option>').join('')+'</select>'}
+const canvas='<canvas width=768 height=512></canvas>'
+async function paint(){
+ const id=++epoch
+ document.body.dataset.ready='0'
+ $('#title').textContent=tab===4?'Wipe comparison':pages[tab][0]
+ $('#tabs').innerHTML=['Overview','Methods','Ablations','Geometry','Wipe'].map((n,i)=>'<button class="'+(tab===i?'on':'')+'" onclick="tab='+i+';paint()">'+n+'</button>').join('')
+ $('#tools').innerHTML=[0,1].map(i=>'<button class="'+(view===i?'on':'')+'" onclick="view='+i+';paint()">View '+(i+1)+'</button>').join('')+'<button class="'+(error?'on':'')+'" onclick="error=!error;paint()">Error map</button>'
+ $('#legend').innerHTML=error?'REFERENCE IN GRAY　 /　 <span style="color:#ffa344">TOO LIGHT</span>　 /　 <span style="color:#58bbff">TOO DARK</span>　 /　 GAIN ×3':'LINEAR ACCESSIBILITY　 /　 VIEW '+(view+1)+'　 /　 RMSE ↓'
+ const keys=tab===4?[right,left]:pages[tab].slice(1)
+ const [truth,...images]=await Promise.all(['ref',...keys].map(k=>pixels(k,view)))
+ if(id!==epoch)return
+ if(tab===4){
+ $('main').innerHTML='<section id=wipe style="--x:50%"><nav>'+select('left',left)+' ↔ '+select('right',right)+'</nav><br><div>'+canvas+canvas+'<i></i></div><input type=range value=50 aria-label="Split position"></section>'
+ const f=$('#wipe div'),v=$('input')
+ v.oninput=()=>$('#wipe').style.setProperty('--x',v.value+'%')
+ function move(e){v.value=(e.clientX-f.getBoundingClientRect().left)*100/f.clientWidth;v.oninput()}
+ f.onpointerdown=e=>{f.setPointerCapture(e.pointerId);move(e)}
+ f.onpointermove=e=>{if(f.hasPointerCapture(e.pointerId))move(e)}
+ }else $('main').innerHTML=keys.map(k=>'<section><div class=cap><span '+(k===best?'style="color:#bdeb8d"':'')+'>'+items[k][0]+'</span><span class=score>'+(k==='ref'?'REFERENCE':scores[view][k].all.rmse.toFixed(4))+'</span></div>'+canvas+'<p>'+items[k][1]+'</p></section>').join('')
+ document.querySelectorAll('canvas').forEach((c,i)=>render(c,images[i],truth,error&&keys[i]!=='ref'))
+ document.body.dataset.ready='1'
+}
+paint()
+</script></html>

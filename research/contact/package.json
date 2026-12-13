@@ -1,0 +1,11 @@
+{
+  "name": "horizonao-contact-lab",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "three": "0.187.0",
+    "n8ao-webgpu": "0.1.0",
+    "esbuild": "0.28.2",
+    "@sparticuz/chromium": "158.0.1"
+  }
+}
