@@ -55,6 +55,11 @@ def capture(pw, k, v, radius, attempt):
         executable_path=exe,
         args=[
             "--enable-unsafe-webgpu",
+            *(
+                ["--single-process", "--no-zygote", "--disable-dev-shm-usage"]
+                if os.getenv("AO_LOW_MEMORY") == "1"
+                else []
+            ),
             "--enable-unsafe-swiftshader",
             "--use-angle=swiftshader",
             "--enable-features=Vulkan",
@@ -80,6 +85,14 @@ def capture(pw, k, v, radius, attempt):
         )
         x = data[:, :, :3] if k == "normal" else data[:, :, 0]
         assert np.isfinite(x).all() and x.std() > 0
+        if k == "coreReuse":
+            saved = data[:, :, 1]
+            assert np.isin(saved, np.arange(33)).all()
+            np.save(f"{root}/{prefix}-{k}-saved.npy", saved)
+        if k.startswith("coreAdaptive"):
+            mask = data[:, :, 1]
+            assert np.isin(mask, [0, 1]).all() and mask.std() > 0
+            np.save(f"{root}/{prefix}-{k}-mask.npy", mask)
         np.save(f"{root}/{prefix}-{k}.npy", x)
         print(k, v, x.min(), x.mean(), x.max(), flush=True)
     except Exception as e:

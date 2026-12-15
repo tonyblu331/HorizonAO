@@ -177,3 +177,56 @@ filtering where enabled. Scene generation, CPU time and readback are excluded.
 Inspect raw samples, median and p95 in out/hardware.json. Check actual GPU,
 driver, timestamp precision and run order before comparing devices. Only
 software rejection was exercised here. Sub-1 ms remains unverified.
+
+## Sampling budget sweep
+
+Run `bash budget.sh` after installing the pinned lab dependencies above.
+For a RAM-constrained local runner, `AO_LOW_MEMORY=1` uses single-process
+Chromium for the bundled fixtures. See [budget.json](budget.json) for
+per-capture scores, work counts, and native resolution diagnostic histograms.
+Open `out/HorizonAO-Sampling.html` to inspect cameras and errors. All changes
+are lab-only. The adaptive path requires ordinary perspective depth and a
+fixed camera projection for graph construction.
+
+| Slices × steps per side | Scheduled taps | Contact RMSE | Louver RMSE | Louver motion ↓ |
+| --- | ---: | ---: | ---: | ---: |
+| 2 × 4 | 16 | .13055 | .13354 | .03356 |
+| 2 × 8 | 32 | .09309 | .08737 | .03560 |
+| 2 × 10 | 40 | .08654 | .07666 | .03621 |
+| 2 × 12 | 48 | .08229 | .07117 | .03711 |
+| 3 × 10 | 60 | .08353 | .07571 | .02684 |
+| 4 × 8 | 64 | .09120 | .08340 | .02311 |
+| Adaptive 2 × 4 or 4 × 8 | 51.54 avg | .09418 | .08736 | .02591 |
+
+The two original 768 × 512 views use 512 visibility rays per pixel.
+The three 384 × 256 louver views use 256. The sweep reused both scenes
+for selection. These are exploratory measurements. The 2 × 14 run had
+the lowest louver RMSE (.07007) but higher motion error (.03811) than
+2 × 12. Only the louver fixture was scored for that variant.
+
+Scheduled taps count both sides plus five classification probes when
+adaptive. They exclude common center and filter reads, noise, early exits
+and hardware cache effects. The table uses radius-one louver averages.
+The adaptive rule measures depth curvature in two axes at each 8 × 8
+tile center, using an offset clamped to 4–48 pixels. Each fragment evaluates
+the same tile rule. At 1440p on the center louver view the high tier covered
+27.84% versus 63.63% across the smaller views. The native budget was 34.37
+taps. Different framing and pixel offsets preclude extrapolating image quality.
+
+The 2 × 8 reuse experiment starts each side with center depth and retains the
+last snapped UV and depth, preserving independent interval jitter. All five
+louver outputs matched the original 2 × 8 values exactly. Saved reads averaged
+3.47 of 32 at low resolution and 0.96 of 32 on the native view. Branching
+and register cost could outweigh this. The hardware runner now starts with
+2 × 4 and includes both adaptive schedules. Native histograms came from
+SwiftShader. Hardware timing remains open.
+
+The CPU reconstruction combines four neighbors a tile away with a
+double-weight center. The guarded variant requires all four to pass
+plane, distance and normal tests. On rotated bundles it reduced RMS
+error from .02550 to .02064, kept thin error at .03119 and reduced RMS
+of 8 × 8 block-mean errors from .00783 to .00682. This last measure
+captures coherent residuals but cannot isolate banding. Unguarded
+averaging achieved .01918 at the expense of thin error (.03673).
+Filtering uses full-geometry hit positions and normals after tracing,
+so it preserves the original sharing rate and adds reconstruction cost.

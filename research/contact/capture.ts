@@ -11,21 +11,47 @@ import { VBAONode } from '../../packages/horizon-ao/src/VBAONode'
 import { createSsaoScalar } from '../../apps/demo/src/scenes/aoPipelines'
 import { fixture, w as width, h as height } from './scene.mjs'
 
+// Slices, radial steps per side. Adaptive entries give upper limits.
+const shapes = {
+  core: [4, 8],
+  coreLite: [2, 4],
+  coreOne: [1, 8],
+  coreSix: [2, 6],
+  coreHalf: [4, 4],
+  coreThree: [3, 6],
+  coreDeep: [2, 8],
+  coreTen: [2, 10],
+  coreTwelve: [2, 12],
+  coreLong: [2, 14],
+  coreStable: [3, 10],
+  coreReuse: [2, 8],
+  coreAdaptive: [4, 8],
+  coreAdaptiveDeep: [2, 8],
+}
 const renderer = new T.WebGPURenderer({ antialias: false })
 globalThis.ready = renderer.init().then(() => {
   if (!renderer.backend.isWebGPUBackend) throw Error('WebGPU required')
 })
-globalThis.capture = async (variant, view, radius = 1, test = false, timing = false) => {
-  const [w, h] = timing ? [2560, 1440] : test ? [384, 256] : [width, height]
+globalThis.capture = async (
+  variant,
+  view,
+  radius = 1,
+  test = false,
+  timing = false,
+  census = false,
+) => {
+  const [w, h] = timing || census ? [2560, 1440] : test ? [384, 256] : [width, height]
   renderer.setSize(w, h)
   globalThis.variant = variant
+  globalThis.diagnostics = !timing
   const { scene, cam } = test ? holdout(view, w, h) : fixture(view)
   const p = pass(scene, cam)
   p.setMRT(mrt({ output, normal: normalView }))
   let depth = p.getTextureNode('depth'),
     normal = p.getTextureNode('normal')
   if (timing) {
-    if (!['core', 'coreLite', 'vbao'].includes(variant)) throw Error('Unsupported timing variant')
+    if (variant !== 'vbao' && !Object.hasOwn(shapes, variant))
+      throw Error('Unsupported timing variant')
     const prime = new T.RenderPipeline(renderer, vec4(normal.rgb, 1))
     prime.render()
     depth = texture(p.getTexture('depth'))
@@ -86,6 +112,10 @@ globalThis.capture = async (variant, view, radius = 1, test = false, timing = fa
     })
     node.setDisplayMode('AO')
   } else {
+    const [slices, samples] = shapes[variant] ?? [
+      variant.includes('Lite') ? 2 : 4,
+      variant === 'dense' ? 16 : variant.includes('Lite') || variant.includes('Half') ? 4 : 8,
+    ]
     node = new VBAONode(depth, normal, cam, {
       radius,
       benchmark: { kernel: experiment(variant) },
@@ -93,9 +123,8 @@ globalThis.capture = async (variant, view, radius = 1, test = false, timing = fa
       advanced: {
         thickness: radius * (variant.includes('Thick') || variant.startsWith('core') ? 0.3 : 0.201),
         contrast: variant.startsWith('default') ? 1.8 : 1,
-        slices: variant.includes('Lite') ? 2 : 4,
-        samples:
-          variant === 'dense' ? 16 : variant.includes('Lite') || variant.includes('Half') ? 4 : 8,
+        slices,
+        samples,
         resolutionScale: 1,
       },
     })
@@ -103,7 +132,19 @@ globalThis.capture = async (variant, view, radius = 1, test = false, timing = fa
   if (node) x = node.getTextureNode().r
   if (variant.includes('Plane') || variant.startsWith('core'))
     x = planeFilter(node.getTextureNode(), depth, normal, cam, w, h)
-  const pipe = new T.RenderPipeline(renderer, variant === 'normal' ? vec4(x, 1) : vec4(x, x, x, 1))
+  const pipe = new T.RenderPipeline(
+    renderer,
+    variant === 'normal'
+      ? vec4(x, 1)
+      : vec4(
+          x,
+          !timing && (variant.startsWith('coreAdaptive') || variant === 'coreReuse')
+            ? node.getTextureNode().g
+            : x,
+          x,
+          1,
+        ),
+  )
   pipe.outputColorTransform = false
   const rt = new T.RenderTarget(w, h, { type: T.HalfFloatType, depthBuffer: false })
   renderer.setRenderTarget(rt)
@@ -111,6 +152,17 @@ globalThis.capture = async (variant, view, radius = 1, test = false, timing = fa
   pipe.render()
   renderer.setRenderTarget(null)
   const data = await renderer.readRenderTargetPixelsAsync(rt, 0, 0, w, h)
+  if (census) {
+    // Read the instrumented raw green channel alongside filtered accessibility.
+    const half = new Uint16Array(data.buffer, data.byteOffset, data.byteLength / 2)
+    const histogram = Array(33).fill(0)
+    for (let i = 1; i < half.length; i += 4) {
+      const value = T.DataUtils.fromHalfFloat(half[i])
+      if (!Number.isInteger(value) || value < 0 || value > 32) throw Error('Invalid diagnostic')
+      histogram[value]++
+    }
+    return { w, h, histogram }
+  }
   const raw = new Uint8Array(data.buffer, data.byteOffset, data.byteLength)
   let result = ''
   for (let i = 0; i < raw.length; i += 8192)

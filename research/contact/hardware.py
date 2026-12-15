@@ -10,7 +10,18 @@ with sync_playwright() as pw:
         args=["--enable-unsafe-webgpu"],
     )
     results = {}
-    for k in ("vbao", "core", "coreLite"):
+    for k in (
+        "coreLite",
+        "coreDeep",
+        "coreReuse",
+        "coreTen",
+        "coreTwelve",
+        "coreStable",
+        "coreAdaptive",
+        "coreAdaptiveDeep",
+        "core",
+        "vbao",
+    ):
         page = browser.new_page()
         errors = []
         page.on("pageerror", lambda e: errors.append(str(e)))
