@@ -85,8 +85,15 @@ type VbaoRawLoopShape = {
 
 type VbaoInternalTemporalMode = 'off' | 'host'
 
+// Selected once during graph construction. No runtime shader branch.
+export interface VbaoBenchmarkKernel {
+  snap?: (uv: any, size: any) => any
+  slice?: (sg: any, cg: any, length: any) => { measure: (...args: any[]) => any; weight: any }
+  resolve?: (mask: any) => any
+}
+
 type VbaoInternalBenchmarkOptions = VBAONodeOptions & {
-  readonly benchmark?: { readonly noiseTexture?: DataTexture }
+  readonly benchmark?: { readonly noiseTexture?: DataTexture; readonly kernel?: VbaoBenchmarkKernel }
   readonly temporalMode?: VbaoInternalTemporalMode | 'velocity-internal'
 }
 
@@ -113,6 +120,7 @@ export class VBAONode extends TempNode<'float'> {
   readonly samples = uniform(VBAO_DEFAULTS.samples)
   readonly resolution = uniform(new Vector2())
   readonly sourceResolution = uniform(new Vector2())
+  private readonly kernel: VbaoBenchmarkKernel | undefined
   readonly sectors = SECTOR_COUNT
 
   resolutionScale: number = VBAO_DEFAULTS.resolutionScale
@@ -186,6 +194,7 @@ export class VBAONode extends TempNode<'float'> {
     this.cameraNear = reference('near', 'float', camera)
     this.cameraFar = reference('far', 'float', camera)
     const internalOptions = options as VbaoInternalBenchmarkOptions
+    this.kernel = internalOptions.benchmark?.kernel
     this.noiseTexture = internalOptions.benchmark?.noiseTexture ?? getSharedVbaoNoiseTexture()
     this.noiseNode = texture(this.noiseTexture)
     this.temporalMode = resolveInternalTemporalMode(internalOptions.temporalMode)
@@ -594,6 +603,10 @@ export class VBAONode extends TempNode<'float'> {
           const sinGamma = dot(Nproj, S_i).toVar('sinGamma')
           const cosGamma = max(dot(Nproj, V), float(1e-5)).toVar('cosGamma')
 
+          const slice = this.kernel?.slice?.(sinGamma, cosGamma, NprojLen)
+          const measure = slice?.measure ?? vbaoCosineMeasureNoAtan
+          const weight = slice?.weight ?? NprojLen
+          const resolve = this.kernel?.resolve ?? cosineWeightedResolveFn
           const occludedMask = uint(0).toVar('occludedMask')
 
           ;(Loop as any)(
@@ -618,11 +631,12 @@ export class VBAONode extends TempNode<'float'> {
                     const sampleScreenPos = uvNode
                       .add(sampleScreenEnd.sub(uvNode).mul(stepFrac))
                       .toVar('sampleScreenPos')
-                    const sampleSafeUv = clamp(
+                    const boundedUv = clamp(
                       sampleScreenPos,
                       safeTexel,
                       vec2(1).sub(safeTexel),
-                    ).toVar('sampleSafeUv')
+                    )
+                    const sampleSafeUv = (this.kernel?.snap?.(boundedUv, this.sourceResolution) ?? boundedUv).toVar('sampleSafeUv')
                     const onScreen = sampleScreenPos.x
                       .greaterThanEqual(float(0))
                       .and(sampleScreenPos.x.lessThanEqual(float(1)))
@@ -675,14 +689,14 @@ export class VBAONode extends TempNode<'float'> {
                       'backDist',
                     )
                     const D_back = backDelta.div(backDist).toVar('D_back')
-                    const uFront = (vbaoCosineMeasureNoAtan as any)(
+                    const uFront = (measure as any)(
                       D_front,
                       V,
                       S_i,
                       sinGamma,
                       cosGamma,
                     )
-                    const uBack = (vbaoCosineMeasureNoAtan as any)(
+                    const uBack = (measure as any)(
                       D_back,
                       V,
                       S_i,
@@ -704,9 +718,9 @@ export class VBAONode extends TempNode<'float'> {
             },
           )
 
-          const sliceAccessibility = (cosineWeightedResolveFn as any)(occludedMask).toVar('sliceAccessibility')
-          weightedAccessibility.addAssign(sliceAccessibility.mul(NprojLen))
-          weightSum.addAssign(NprojLen)
+          const sliceAccessibility = (resolve as any)(occludedMask).toVar('sliceAccessibility')
+          weightedAccessibility.addAssign(sliceAccessibility.mul(weight))
+          weightSum.addAssign(weight)
           // Welford online variance of per-slice accessibility → slice agreement.
           vbaoSliceCounter.addAssign(float(1))
           const vbaoSliceDelta = sliceAccessibility.sub(vbaoSliceMean).toVar('vbaoSliceDelta')

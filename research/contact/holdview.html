@@ -1,0 +1,139 @@
+<!doctype html><meta charset="utf-8" /><meta
+  name="viewport"
+  content="width=device-width,initial-scale=1"
+/><title>HorizonAO · Louver study</title>
+<style>
+  * {
+    box-sizing: border-box;
+  }
+  body {
+    margin: 0;
+    background: #121419;
+    color: #f4f4f2;
+    font: 15px system-ui;
+  }
+  main {
+    max-width: 1248px;
+    padding: 24px;
+    margin: auto;
+  }
+  header,
+  nav,
+  figcaption {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    flex-wrap: wrap;
+  }
+  h1 {
+    font-size: 26px;
+    margin: 0;
+    letter-spacing: -1px;
+  }
+  p,
+  small {
+    color: #afb5bd;
+  }
+  p {
+    margin: 6px 0;
+  }
+  section {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr));
+    gap: 20px 16px;
+    margin: 22px 0;
+  }
+  figure {
+    margin: 0;
+  }
+  canvas {
+    width: 100%;
+    display: block;
+    border-radius: 5px;
+  }
+  figcaption {
+    margin-bottom: 8px;
+  }
+  b {
+    font: 14px monospace;
+    color: #a2e7cb;
+  }
+  button {
+    background: #292d34;
+    color: white;
+    padding: 9px;
+    border: none;
+    border-radius: 5px;
+    cursor: pointer;
+  }
+  button.on {
+    background: #a2e7cb;
+    color: #142720;
+  }
+</style>
+<main>
+  <header>
+    <div>
+      <h1>HorizonAO / Thin geometry</h1>
+      <p>Linear accessibility · 384 × 256 · Radius 1 · Three-view RMSE ↓</p>
+    </div>
+    <nav>
+      <button id="left">Left</button><button id="center" class="on">Center</button
+      ><button id="right">Right</button><button id="error">Absolute error × 4</button>
+    </nav>
+  </header>
+  <section></section>
+  <small
+    >WebGPU via SwiftShader · Regional uses full geometry on CPU · Reference uses cosine-weighted
+    visibility rays · Display rounded to 8 bits</small
+  >
+</main>
+<script type="module">
+  const bytes = Uint8Array.from(atob('PACKED'), (x) => x.charCodeAt(0))
+  const pixels = new Uint8Array(
+    await new Response(
+      new Blob([bytes]).stream().pipeThrough(new DecompressionStream('deflate')),
+    ).arrayBuffer(),
+  )
+  const scores = SCORES
+  const names = NAMES
+  const size = 384 * 256
+  let view = 1,
+    error = false
+  const panels = names.map((name, i) => {
+    const f = document.createElement('figure')
+    f.innerHTML =
+      '<figcaption>' +
+      name +
+      '<b>' +
+      scores[i] +
+      '</b></figcaption><canvas width="384" height="256"></canvas>'
+    document.querySelector('section').append(f)
+    return f.querySelector('canvas').getContext('2d')
+  })
+  function draw() {
+    const start = view * size * names.length
+    panels.forEach((ctx, i) => {
+      const im = ctx.createImageData(384, 256)
+      for (let j = 0; j < size; j++) {
+        const a = pixels[start + i * size + j]
+        const val = error && i ? Math.abs(a - pixels[start + j]) * 4 : a
+        im.data.set([val, val, val, 255], 4 * j)
+      }
+      ctx.putImageData(im, 0, 0)
+    })
+    document
+      .querySelectorAll('button')
+      .forEach((b, i) => b.classList.toggle('on', i === 3 ? error : i === view))
+  }
+  document.querySelectorAll('button').forEach(
+    (b, i) =>
+      (b.onclick = () => {
+        if (i === 3) error = !error
+        else view = i
+        draw()
+      }),
+  )
+  draw()
+</script>

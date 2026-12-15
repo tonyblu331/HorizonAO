@@ -4,8 +4,8 @@ import { applyResolve, COSINE_WEIGHT_TOTAL as REF_TOTAL } from '../vbaoKernelAbl
 import { COSINE_WEIGHT_TOTAL } from '../../src/vbaoKernelPrimitives'
 
 // JS transcription of the TSL Fn arithmetic (structural isomorphism).
-// This must be kept byte-for-byte identical to the Loop body in
-// vbaoCosineWeightedResolveFn so the test proves GPU-CPU parity.
+// Keep this aligned with the loop body in
+// vbaoCosineWeightedResolveFn. This checks the formula only, without GPU readback.
 function cosineWeightedResolveJs(mask: number): number {
   let occludedWeight = 0
   for (let k = 0; k < 32; k++) {
