@@ -1,6 +1,6 @@
 # Contact study
 
-Research fixture on the cosine-bitplanes branch. No runtime defaults change.
+Research fixture for the AO sampling study. Runtime defaults remain unchanged.
 The lab keeps CORTAO, N8AO, SSAO, GTAO and HorizonAO together in one
 Three.js r187 comparison. It uses separate dependencies from the r184 demo.
 

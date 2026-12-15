@@ -65,6 +65,27 @@ including resolve run 2 and the regional fixture counts. The current
 harness adds a fourth path for first-step reuse and rotates four timed
 iterations per path after two warmups.
 
+### Four-way replay verification
+
+The [follow-up run](ao-1440p-replay.json) verified identical sums for all
+65,536 sampled receivers across all four paths. Chromium used SwiftShader
+with timestamp queries. A fresh browser process ran the depth test after
+the single-process browser closed between cases.
+
+| Depth path | Median ms on software WebGPU |
+| --- | ---: |
+| Direct | 1821.22 |
+| Previous texel | 2174.12 |
+| Shared centers | 3646.46 |
+| Reuse known first step | 1718.49 |
+
+The first-step median fell 5.6% in this four-iteration run. Intervals
+overlap and the shortcut relies on the synthetic radius-24 footprint.
+Keep it experimental. The same verification measured 105.88 ms for
+exact unrolling and 62.90 ms for six counts in the separate mask test.
+The three earlier runs above retain their original timing range. None
+of these isolated software timings establish total AO cost on hardware.
+
 ## Regional visibility
 
 A separate CPU oracle uses finite unit segments, shared directions at 32

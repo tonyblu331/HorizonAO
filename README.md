@@ -92,6 +92,12 @@ http://127.0.0.1:5173/
 
 ## Evidence Loop
 
+The [AO research lab](research/contact/README.md) compares projected-area sampling,
+regional visibility and screen-space alternatives against ray-traced references.
+See [measured tradeoffs](EVIDENCE.md#projected-area-and-regional-visibility) and
+[open performance checks](NEXT_STEPS.md). These experiments leave the public
+presets unchanged.
+
 Every proposed pass must answer:
 
 - What visual artifact does this fix?

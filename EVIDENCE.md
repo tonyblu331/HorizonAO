@@ -4,6 +4,47 @@ Every rendering claim for `VBAONode` needs reproducible screenshots and timing.
 This file is the gate for later adaptive thickness, sampling, denoise, or depth
 hierarchy work. No "looks muddy" shortcut: evidence first, then math.
 
+## Projected area and regional visibility
+
+**Research only.** No physical GPU timing or winner among HorizonAO, CORTAO,
+n8ao and SSAO has been established. The goal remains below 1 ms for total
+AO at native 1440p. The [lab](research/contact/README.md) uses Three.js r187
+and software WebGPU. Its fixtures supplement the pinned release cameras.
+
+| Projected-area shape | Scheduled neighbor taps | Contact RMSE | Louver RMSE | Motion error |
+| --- | ---: | ---: | ---: | ---: |
+| 2 × 4 | 16 | 0.1306 | 0.1335 | 0.0336 |
+| 2 × 8 | 32 | 0.0931 | 0.0874 | 0.0356 |
+| 2 × 12 | 48 | 0.0823 | 0.0712 | 0.0371 |
+| 3 × 10 | 60 | 0.0835 | 0.0757 | 0.0268 |
+| 4 × 8 | 64 | 0.0912 | 0.0834 | 0.0231 |
+
+The [sweep](research/contact/budget.json) compares two 768 × 512 contact
+views at 512 rays per pixel and three 384 × 256 louver views at 256 rays per
+pixel. Lower is better. Motion measures the RMS change in signed error at
+reprojected surface matches across adjacent views. Moving from 4 × 8 to
+2 × 12 cut taps by 25% and louver RMSE by 14.7% while increasing motion
+error by 60.6%. The two scenes were used to select candidates.
+
+- On the [louver controls](research/contact/holdout.json), projected 4 × 8
+  reduced linear RMSE from 0.1502 to 0.0834 at matched thickness, snapping
+  and filtering. Competitor response curves and denoisers differ.
+- A 2560 × 1440 software capture saved 0.96 of 32 scheduled neighbor reads
+  per pixel with last-depth reuse. Adaptive sampling selected the higher
+  tier for 27.84% of pixels. Neither measurement establishes GPU speed.
+- Guarded filtering of rotated CPU ray bundles reduced RMSE from 0.02550
+  to 0.02064 while preserving thin-object RMSE at 0.03119. This method
+  has access to full geometry. The classifier matched 18,874,368 individual
+  ray decisions across both sampling patterns on this fixture.
+- [Three initial resolve runs](openspec/ao-1440p-experiments.md) measured
+  a 26.6–33.3% reduction in resolve time for six counts relative to
+  exact unrolling on SwiftShader. The projected-area experiment instead
+  maps endpoints by projected mass and resolves with one popcount.
+
+Reproduce with `bash budget.sh` from the prepared lab. The script writes
+an interactive comparison and screenshot under `out/`. See the
+[hardware and release gates](NEXT_STEPS.md) before promotion.
+
 ## 2026-06-16 — VBAO merged vs separate reconstruction A/B (P4 prototype evidence)
 
 Status: **merged single-pass prototype built and measured; cheaper reconstruction
