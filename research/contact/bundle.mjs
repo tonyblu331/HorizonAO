@@ -28,53 +28,11 @@ await build({
           let code = fs.readFileSync(a.path, 'utf8')
           code = replace(
             code,
-            'const uvNode = uv()',
-            `const uvNode = uv()
- const variant=globalThis.variant
- const reduce=variant==='six'?six:variant==='uniform'||variant.startsWith('area')?uniformResolve:cosineWeightedResolveFn
- `,
-          )
-          code = replace(
-            code,
-            '(cosineWeightedResolveFn as any)(occludedMask)',
-            '(reduce as any)(occludedMask)',
-          )
-          code = code.replaceAll('(vbaoCosineMeasureNoAtan as any)(', '(measure as any)(')
-          code = replace(
-            code,
-            'const occludedMask = uint(0)',
-            `const sliceMass=variant.startsWith('area')?cosGamma.add(sinGamma.mul(atan(sinGamma,cosGamma))).toVar('sliceMass'):float(1)
- const measure=variant.includes('Fast')? ((D,V,S,sg,cg)=>fastArea(D,V,S,sg,cg,sliceMass)) : variant.startsWith('area')?area:vbaoCosineMeasureNoAtan
- const weight=variant.startsWith('area')?NprojLen.mul(sliceMass):NprojLen
- const occludedMask = uint(0)`,
-          )
-          code = replace(code, 'sliceAccessibility.mul(NprojLen)', 'sliceAccessibility.mul(weight)')
-          code = replace(code, 'weightSum.addAssign(NprojLen)', 'weightSum.addAssign(weight)')
-          code = replace(
-            code,
-            'const sD = sampleDepth(sampleSafeUv)',
-            `const snapped=variant.includes('Snap')?floor(sampleSafeUv.mul(this.sourceResolution)).add(0.5).div(this.sourceResolution):sampleSafeUv
- const sD = sampleDepth(snapped)`,
-          )
-          code = replace(
-            code,
-            'sampleSafeUv,\n                      sD,',
-            'snapped,\n                      sD,',
-          )
-          code = replace(
-            code,
             'const validSampleMask = (sampleValid as any)',
-            `const faceValid=variant.includes('Face')?sampleValid.and(dot(sampleDelta,N).greaterThan(float(0.0002))):sampleValid
+            `const faceValid=globalThis.variant.includes('Face')?sampleValid.and(dot(sampleDelta,N).greaterThan(float(0.0002))):sampleValid
  const validSampleMask = (faceValid as any)`,
           )
-          return {
-            loader: 'ts',
-            contents:
-              "import {atan,floor} from 'three/tsl';import {fastArea,area,six,uniformResolve} from '" +
-              path.resolve('candidates.ts') +
-              "'\n" +
-              code,
-          }
+          return { loader: 'ts', contents: code }
         })
         b.onLoad({ filter: /vbaoKernelPrimitives\.ts$/ }, (a) => ({
           loader: 'ts',

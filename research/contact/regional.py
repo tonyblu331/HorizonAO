@@ -1,11 +1,13 @@
 import ctypes as ct, json
-from trace import mesh, acceleration, norm, np
+from trace import cameras, mesh, acceleration, norm, np
 
 scene, geo = acceleration(mesh[:, :, :3])
 classify = ct.CDLL("./out/region.so").classify
 classify.restype = None
 boxes = []
-for k in range(21):
+w, h = cameras[0]["w"], cameras[0]["h"]
+solid = np.array(json.load(open("out/solid.json")), np.uint8)
+for k in range(len(solid)):
     tri = mesh[mesh[:, 0, 6] == k, :, :3].reshape(-1, 3)
     boxes.append([tri.min(0), tri.max(0)])
 boxes = np.array(boxes, "f")
@@ -13,13 +15,14 @@ boxes = np.array(boxes, "f")
 
 def tile(x):
     return np.ascontiguousarray(
-        x.reshape(128, 4, 192, 4, 3).transpose(0, 2, 1, 3, 4).reshape(-1, 16, 3), "f"
+        x.reshape(h // 4, 4, w // 4, 4, 3).transpose(0, 2, 1, 3, 4).reshape(-1, 16, 3),
+        "f",
     )
 
 
 stats = []
 for rotated in (False, True):
-    for view in [1, 2]:
+    for view in range(1, len(cameras) + 1):
         g = np.load(f"out/{view}-primary.npz")
         assert g["ids"].min() >= 0
         n = tile(g["n"])
@@ -48,6 +51,7 @@ for rotated in (False, True):
                 ct.c_void_p(o.ctypes.data),
                 ct.c_void_p(d.ctypes.data),
                 ct.c_void_p(boxes.ctypes.data),
+                ct.c_void_p(solid.ctypes.data),
                 len(boxes),
                 ct.c_void_p(flag.ctypes.data),
             )
@@ -70,7 +74,10 @@ for rotated in (False, True):
                 hit[need] = query(o[need], d[need])
             mismatches += int(np.count_nonzero(query(o, d) != hit))
             result += ~hit
-        a = result.reshape(128, 192, 4, 4).transpose(0, 2, 1, 3).reshape(512, 768) / 32
+        a = (
+            result.reshape(h // 4, w // 4, 4, 4).transpose(0, 2, 1, 3).reshape(h, w)
+            / 32
+        )
         stats.append(
             dict(
                 rotated=rotated,

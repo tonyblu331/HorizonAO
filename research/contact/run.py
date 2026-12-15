@@ -1,3 +1,7 @@
+import os
+
+test = os.getenv("HOLDOUT") == "1"
+root = "out/hold/out" if test else "out"
 from playwright.sync_api import sync_playwright
 import subprocess, sys, base64, pathlib, numpy as np
 
@@ -43,7 +47,10 @@ variants = sys.argv[1:] or [
     "uniform",
     "vbao",
 ]
-with sync_playwright() as pw:
+
+
+def capture(pw, k, v, radius, attempt):
+    prefix = f"{v}-{radius}" if test else str(v)
     b = pw.chromium.launch(
         executable_path=exe,
         args=[
@@ -54,31 +61,43 @@ with sync_playwright() as pw:
             "--use-vulkan=swiftshader",
         ],
     )
+    page = b.new_page()
+    errors = []
+    page.on("pageerror", lambda e: errors.append(str(e)))
+    page.on(
+        "console",
+        lambda m: errors.append(m.text[:800]) if m.type == "error" else None,
+    )
+    try:
+        page.goto(pathlib.Path("out/index.html").resolve().as_uri())
+        page.evaluate("()=>window.ready")
+        raw = page.evaluate("(args)=>window.capture(...args)", [k, v, radius, test])
+        assert not errors, errors
+        data = (
+            np.frombuffer(base64.b64decode(raw), "<f2")
+            .reshape(256 if test else 512, 384 if test else 768, 4)
+            .astype("f")
+        )
+        x = data[:, :, :3] if k == "normal" else data[:, :, 0]
+        assert np.isfinite(x).all() and x.std() > 0
+        np.save(f"{root}/{prefix}-{k}.npy", x)
+        print(k, v, x.min(), x.mean(), x.max(), flush=True)
+    except Exception as e:
+        if "crashed" in str(e).lower() and not errors and attempt < 3:
+            print("Retrying crashed Chromium process", k, v, radius, file=sys.stderr)
+            return False
+        raise RuntimeError((k, v, errors[:1])) from e
+    finally:
+        page.close()
+        b.close()
+    return True
+
+
+with sync_playwright() as pw:
     for k in variants:
-        for v in [1, 2]:
-            page = b.new_page()
-            errors = []
-            page.on("pageerror", lambda e: errors.append(str(e)))
-            page.on(
-                "console",
-                lambda m: errors.append(m.text[:800]) if m.type == "error" else None,
-            )
-            try:
-                page.goto(pathlib.Path("out/index.html").resolve().as_uri())
-                page.evaluate("()=>window.ready")
-                raw = page.evaluate("([k,v])=>window.capture(k,v)", [k, v])
-                assert not errors, errors
-                data = (
-                    np.frombuffer(base64.b64decode(raw), "<f2")
-                    .reshape(512, 768, 4)
-                    .astype("f")
-                )
-                x = data[:, :, :3] if k == "normal" else data[:, :, 0]
-                assert np.isfinite(x).all() and x.std() > 0
-                np.save(f"out/{v}-{k}.npy", x)
-                print(k, v, x.min(), x.mean(), x.max(), flush=True)
-            except Exception as e:
-                raise RuntimeError((k, v, errors[:1])) from e
-            finally:
-                page.close()
-    b.close()
+        for v, radius in (
+            [(1, 1), (2, 1), (3, 1), (2, 0.25), (2, 1.5)] if test else [(1, 1), (2, 1)]
+        ):
+            for attempt in range(4):
+                if capture(pw, k, v, radius, attempt):
+                    break

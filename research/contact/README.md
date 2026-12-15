@@ -116,3 +116,64 @@ the rays saved. The coarse test uses scene geometry absent from screen space.
 
 Next test held-out thin geometry, varying radius, motion and complete
 native 1440p GPU timestamps before considering any production change.
+
+## Thin geometry holdout
+
+With the same dependencies and pinned Nilo checkout, run `bash holdout.sh`.
+Open `out/HorizonAO.html` for the three captures and absolute error.
+Compare `out/holdout.json` to the checked-in [holdout.json](holdout.json).
+The new fixture lives under out/hold so it cannot replace the original mesh.
+The core experiment is internal and opt-in via benchmark.kernel. The estimator
+uses the same projected-area WGSL as the lab, without source substitution for
+the area calculation. The plane filter is explicitly applied by the caller.
+
+The 384 × 256 scene has rotated louvers, a post, ramp, ring and balls.
+Each camera moves 0.08 units along X and looks at the same point. The
+reference averages two scrambled 128-ray cosine sets per pixel using the full
+mesh with a hard distance limit. Half the RMS difference between the two
+sets is 0.0061 at radius 1. All captures are independent, without history.
+The screen-space implementations have different response curves and filters.
+Use these scores for raw linear accessibility under these settings only.
+
+| Method | RMSE ↓ | Slats and post ↓ | Reprojected error change ↓ |
+| --- | ---: | ---: | ---: |
+| Horizon 4 × 8, contrast 1 | .1630 | .2988 | .0466 |
+| Same with .30 thickness and filter | .1458 | .2855 | .0213 |
+| Same plus snapped UV | .1502 | .2876 | .0194 |
+| Projected 4 × 8, snapped, .30, unfiltered | .0925 | .1300 | .0555 |
+| Projected 4 × 8, snapped, .30, filtered | .0834 | .1170 | .0231 |
+| Projected 2 × 4, snapped, .30, filtered | .1335 | .2158 | .0336 |
+| CORTAO Nilo | .1474 | .1892 | .0384 |
+| n8ao WebGPU | .1938 | .3870 | .0148 |
+| Spiral SSAO | .2389 | .4739 | .0155 |
+| CPU regional fixed 32 | .0241 | .0327 | .0159 |
+
+At radius 1 the original linear estimate is too bright on average (+.0714).
+Changing interval coordinates, slice mass and reduction together cuts error
+44.5% at matched thickness, snapping and filtering. Snapping alone on the
+filtered baseline hurts at this radius. Removing the projected filter raises
+motion error above the original. Motion here measures RMS change in signed
+error across 181,208 nearest-pixel pairs with matching object, normal dot
+above .99 and position distance below .02. It includes reference noise and
+resampling. A consistently bright result can score well on motion.
+
+Center-view baseline → projected RMSE at radii .25, 1 and 1.5 was
+.1095 → .0640, .1629 → .0834 and .1850 → .0870. Horizon thickness scales
+with radius and the filter plane tolerance stays at .01 world units.
+
+The CPU regional classifier used shrunk boxes only for unrotated solid
+BoxGeometry. Across fixed and rotated directions it shared 66.20% of
+decisions with zero mismatches against 18,874,368 individual Embree checks.
+Fixed directions still cause visible bands. Counting skipped fallback rays
+excludes classifier work and cannot predict GPU time.
+
+## Hardware gate
+
+After `node bundle.mjs`, run `AO_CHROME=/path/to/chrome python hardware.py`
+in a graphical session. The harness rejects fallback adapters. It freezes a
+2560 × 1440 G-buffer, warms up 20 frames and records 100 GPU timestamp spans
+from the first AO render pass through the RGBA16F output pass including
+filtering where enabled. Scene generation, CPU time and readback are excluded.
+Inspect raw samples, median and p95 in out/hardware.json. Check actual GPU,
+driver, timestamp precision and run order before comparing devices. Only
+software rejection was exercised here. Sub-1 ms remains unverified.

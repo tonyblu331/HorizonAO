@@ -50,7 +50,7 @@ def visible(p, n, ids, w, h):
     return tri[(np.linalg.norm(tri - np.roll(tri, 1, axis=1), axis=2) < 0.08).all(1)]
 
 
-def sample(scene, p, n, ids, spp, seed):
+def sample(scene, p, n, ids, spp, seed, radius=1):
     # Two independently scrambled stratified disk sequences.
     rng = np.random.default_rng(seed)
     out = np.ones(len(p), "f")
@@ -75,7 +75,10 @@ def sample(scene, p, n, ids, spp, seed):
         origins = np.repeat(p[ix] + N * 0.0002, spp, axis=0)
         blocked = (
             scene.run(
-                origins, d.reshape(-1, 3), np.ones(len(origins), "f"), query="OCCLUDED"
+                origins,
+                d.reshape(-1, 3),
+                np.full(len(origins), radius, "f"),
+                query="OCCLUDED",
             )
             >= 0
         )

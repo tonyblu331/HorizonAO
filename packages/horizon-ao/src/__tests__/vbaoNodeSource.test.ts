@@ -141,7 +141,7 @@ describe('modernized VBAO production source contract', () => {
     expect(samplingSource).not.toContain("'fast-like'")
     expect(source).not.toContain('VbaoNoiseSource')
     expect(source).not.toContain('internalOptions.benchmark?.noiseSource')
-    expect(source).toContain('benchmark?: { readonly noiseTexture?: DataTexture }')
+    expect(source).toContain('benchmark?: { readonly noiseTexture?: DataTexture; readonly kernel?: VbaoBenchmarkKernel }')
     expect(source).toContain('internalOptions.benchmark?.noiseTexture ?? getSharedVbaoNoiseTexture()')
     expect(benchmarkNoiseSource).toContain('VBAO_BENCHMARK_NOISE_SOURCES')
     expect(benchmarkNoiseSource).toContain('createVbaoBenchmarkNoiseTexture')
@@ -224,10 +224,10 @@ describe('modernized VBAO production source contract', () => {
     expect(source).not.toContain('dot(D_front, S_side)')
     expect(source).not.toContain('dot(D_back, S_side)')
     expect(source).toMatch(
-      /const uFront = \(vbaoCosineMeasureNoAtan as any\)\([\s\S]*?D_front,[\s\S]*?V,[\s\S]*?S_i,[\s\S]*?sinGamma,[\s\S]*?cosGamma,[\s\S]*?\)/,
+      /const uFront = \(measure as any\)\([\s\S]*?D_front,[\s\S]*?V,[\s\S]*?S_i,[\s\S]*?sinGamma,[\s\S]*?cosGamma,[\s\S]*?\)/,
     )
     expect(source).toMatch(
-      /const uBack = \(vbaoCosineMeasureNoAtan as any\)\([\s\S]*?D_back,[\s\S]*?V,[\s\S]*?S_i,[\s\S]*?sinGamma,[\s\S]*?cosGamma,[\s\S]*?\)/,
+      /const uBack = \(measure as any\)\([\s\S]*?D_back,[\s\S]*?V,[\s\S]*?S_i,[\s\S]*?sinGamma,[\s\S]*?cosGamma,[\s\S]*?\)/,
     )
     expect(source).not.toContain('const alphaFront = atan(dot(D_front, S_i), dot(D_front, V))')
     expect(source).not.toContain('const alphaBack = atan(dot(D_back, S_i), dot(D_back, V))')
@@ -300,13 +300,16 @@ describe('modernized VBAO production source contract', () => {
     expect(source).toContain('const Nproj = NprojRaw.div(NprojLen).toVar')
     expect(source).toContain('const sinGamma = dot(Nproj, S_i).toVar')
     expect(source).toContain('const cosGamma = max(dot(Nproj, V), float(1e-5)).toVar')
-    expect(source).toContain('weightedAccessibility.addAssign(sliceAccessibility.mul(NprojLen))')
-    expect(source).toContain('weightSum.addAssign(NprojLen)')
+    expect(source).toContain('weightedAccessibility.addAssign(sliceAccessibility.mul(weight))')
+    expect(source).toContain('weightSum.addAssign(weight)')
+    expect(source).toContain('const weight = slice?.weight ?? NprojLen')
+    expect(source).toContain('const measure = slice?.measure ?? vbaoCosineMeasureNoAtan')
+    expect(source).toContain('const resolve = this.kernel?.resolve ?? cosineWeightedResolveFn')
     expect(source).not.toContain('weightSum.addAssign(float(1))')
   })
 
   it('reduces cosine-measure sector masks by cosine-weighted resolve without a second cosine loop', () => {
-    expect(source).toContain("(cosineWeightedResolveFn as any)(occludedMask).toVar('sliceAccessibility')")
+    expect(source).toContain("(resolve as any)(occludedMask).toVar('sliceAccessibility')")
     expect(source).not.toContain('countOneBits(occludedMask)')
     // Diagnostic resolve site (VBAOReceiverConfidenceNode) must use the same Fn — locks W-1.
     expect(receiverConfidenceSource).toContain(

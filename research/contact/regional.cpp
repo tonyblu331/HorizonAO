@@ -4,7 +4,7 @@
 #include <algorithm>
 #include <cmath>
 extern "C" void classify(int groups, const float* origins, const float* dirs,
-                         const float* boxes, int count, signed char* result){
+                         const float* boxes, const unsigned char* solid, int count, signed char* result){
   for(int i=0;i<groups;i++){
     double p[3],d[3],pad[3];
     for(int k=0;k<3;k++){
@@ -36,9 +36,9 @@ extern "C" void classify(int groups, const float* origins, const float* dirs,
       };
       if(!overlaps(1))continue;
       result[i]=-1;
-      // The knot and ball have outer bounds only. For solid boxes prove
+      // Rotated or curved shapes have outer bounds only. For solid boxes prove
       // all origins exterior before using the shrunken box for blockage.
-      if(j==4||j==5)continue;
+      if(!solid[j])continue;
       bool outside=false;
       for(int k=0;k<3;k++)outside|=p[k]+pad[k]<box[k]||p[k]-pad[k]>box[k+3];
       if(outside&&overlaps(-1)){result[i]=1;break;}
