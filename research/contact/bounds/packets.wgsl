@@ -76,6 +76,31 @@ fn main(@builtin(global_invocation_id) id:vec3u){
       }
     }
   }
+  // Re-evaluate guarded lanes with independent edge determinants in
+  // triangle-local coordinates. No host readback in the decision path.
+  var check=guard & ~proof;
+  exact &= ~check;
+  while(check!=0u){
+    let lane=firstTrailingBit(check);
+    check&=check-1u;
+    let delta=tile.dx.xyz*f32(lane%4u)+tile.dy.xyz*f32(lane/4u);
+    for(var j=start;j<stop;j++){
+      let tri=mesh[j];
+      let a=(tri.a.xyz-tile.origin.xyz)-delta;
+      let b=(tri.b.xyz-tile.origin.xyz)-delta;
+      let c=(tri.c.xyz-tile.origin.xyz)-delta;
+      let d=tile.dir.xyz;
+      let edges=vec3f(dot(cross(a,b),d),dot(cross(b,c),d),dot(cross(c,a),d));
+      let plane=cross(b-a,c-a);
+      let near=dot(plane,a);
+      let far=dot(plane,a-d);
+      if((all(edges>=vec3f(0))||all(edges<=vec3f(0))) &&
+         dot(plane,d)!=0 && near*far<=0){
+        exact|=1u<<lane;
+        break;
+      }
+    }
+  }
   let unresolved=pending & ~proof;
   let parentUnknown=select(0u,16u,parent==0u && touched>0u);
   out[i]=vec4u(proof|exact,unresolved,proof|((guard & ~proof)<<16u),tests|(parentUnknown<<16u));
