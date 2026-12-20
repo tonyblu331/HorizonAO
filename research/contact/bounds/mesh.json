@@ -11,7 +11,6 @@
   "actual_lane_triangle_tests": 66924,
   "naive_lane_triangle_tests": 10223616,
   "fallback_tests_per_packet": 2.72314453125,
-  "raw_f32_errors": 1,
   "guarded_lanes": 21,
   "mismatches": 0
 }
