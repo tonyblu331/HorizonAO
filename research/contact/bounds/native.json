@@ -1,0 +1,192 @@
+{
+  "resolution": [
+    2560,
+    1440
+  ],
+  "frame": "louver 2",
+  "samples": 57600,
+  "rays": 512,
+  "reference_noise": 0.003427044255658984,
+  "results": {
+    "coreDeep": {
+      "adapter": "google swiftshader swiftshader-device-subzero- SwiftShader driver 5.0.0",
+      "software": true,
+      "ms": [
+        10359.27552
+      ],
+      "wall": [
+        10376.884063999998
+      ],
+      "passes": 3,
+      "median_ms": 10359.27552,
+      "rmse": 0.08092356498865051,
+      "bias": 0.022445078955756294,
+      "paired_mse_delta_95pct_vs_coreDeep": [
+        0.0,
+        0.0
+      ]
+    },
+    "coreDense": {
+      "adapter": "google swiftshader swiftshader-device-subzero- SwiftShader driver 5.0.0",
+      "software": true,
+      "ms": [
+        10374.742016
+      ],
+      "wall": [
+        10724.272769
+      ],
+      "passes": 3,
+      "median_ms": 10374.742016,
+      "rmse": 0.08083888903717729,
+      "bias": 0.02214890480041504,
+      "paired_mse_delta_95pct_vs_coreDeep": [
+        -2.9554855639515964e-05,
+        -1.084048934798308e-07
+      ]
+    },
+    "coreLite": {
+      "adapter": "google swiftshader swiftshader-device-subzero- SwiftShader driver 5.0.0",
+      "software": true,
+      "ms": [
+        7017.725952
+      ],
+      "wall": [
+        7073.4414130000005
+      ],
+      "passes": 3,
+      "median_ms": 7017.725952,
+      "rmse": 0.1259591649320157,
+      "bias": 0.0632113774617513,
+      "paired_mse_delta_95pct_vs_coreLite": [
+        0.0,
+        0.0
+      ]
+    },
+    "corePacked": {
+      "adapter": "google swiftshader swiftshader-device-subzero- SwiftShader driver 5.0.0",
+      "software": true,
+      "ms": [
+        21432.434688
+      ],
+      "wall": [
+        21841.049336999997
+      ],
+      "passes": 3,
+      "median_ms": 21432.434688,
+      "rmse": 0.08077525583954523,
+      "bias": 0.021940881941053602,
+      "paired_mse_delta_95pct_vs_coreDeep": [
+        -4.05578408907685e-05,
+        -8.926432696171108e-06
+      ]
+    },
+    "corePackedLite": {
+      "adapter": "google swiftshader swiftshader-device-subzero- SwiftShader driver 5.0.0",
+      "software": true,
+      "ms": [
+        13051.297792
+      ],
+      "wall": [
+        13107.783150000001
+      ],
+      "passes": 3,
+      "median_ms": 13051.297792,
+      "rmse": 0.12582584879739686,
+      "bias": 0.06299798117743598,
+      "paired_mse_delta_95pct_vs_coreLite": [
+        -4.6362604596652095e-05,
+        -2.231787896016613e-05
+      ]
+    },
+    "cortao": {
+      "adapter": "google swiftshader swiftshader-device-subzero- SwiftShader driver 5.0.0",
+      "software": true,
+      "ms": [
+        4765.843456
+      ],
+      "wall": [
+        4778.381418000001
+      ],
+      "passes": 7,
+      "median_ms": 4765.843456,
+      "rmse": 0.07952319535830167,
+      "bias": 0.024338429768880208,
+      "paired_mse_delta_95pct_vs_coreDeep": [
+        -0.0010979468464890185,
+        0.0006273836483596826
+      ]
+    },
+    "gtao": {
+      "adapter": "google swiftshader swiftshader-device-subzero- SwiftShader driver 5.0.0",
+      "software": true,
+      "ms": [
+        4028.563456
+      ],
+      "wall": [
+        4035.0493249999995
+      ],
+      "passes": 3,
+      "median_ms": 4028.563456,
+      "rmse": 0.19121800473118544,
+      "bias": 0.10067025131649442,
+      "paired_mse_delta_95pct_vs_coreDeep": [
+        0.023756054559065685,
+        0.03630024774032225
+      ]
+    },
+    "n8ao": {
+      "adapter": "google swiftshader swiftshader-device-subzero- SwiftShader driver 5.0.0",
+      "software": true,
+      "ms": [
+        4165.664768
+      ],
+      "wall": [
+        4174.786977000001
+      ],
+      "passes": 10,
+      "median_ms": 4165.664768,
+      "rmse": 0.17530928412744443,
+      "bias": 0.09643569946289063,
+      "paired_mse_delta_95pct_vs_coreDeep": [
+        0.01912485711616723,
+        0.029530539875610787
+      ]
+    },
+    "ssao": {
+      "adapter": "google swiftshader swiftshader-device-subzero- SwiftShader driver 5.0.0",
+      "software": true,
+      "ms": [
+        2539.651072
+      ],
+      "wall": [
+        2734.3543660000005
+      ],
+      "passes": 2,
+      "median_ms": 2539.651072,
+      "rmse": 0.22474638531522317,
+      "bias": 0.126615719265408,
+      "paired_mse_delta_95pct_vs_coreDeep": [
+        0.03524958768466927,
+        0.0531109647027204
+      ]
+    },
+    "vbao": {
+      "adapter": "google swiftshader swiftshader-device-subzero- SwiftShader driver 5.0.0",
+      "software": true,
+      "ms": [
+        17281.908736
+      ],
+      "wall": [
+        17333.720749
+      ],
+      "passes": 3,
+      "median_ms": 17281.908736,
+      "rmse": 0.15705606292935403,
+      "bias": 0.07819790734185113,
+      "paired_mse_delta_95pct_vs_coreDeep": [
+        0.014636123014575182,
+        0.021879065797748298
+      ]
+    }
+  }
+}
