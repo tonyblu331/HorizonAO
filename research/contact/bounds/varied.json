@@ -1,0 +1,20 @@
+{
+  "0": {
+    "rays": 147456,
+    "resolved_without_lane_tests": 0.8622504340277778,
+    "tests_per_group": 0.7385796440972222,
+    "errors": 0
+  },
+  "0.45": {
+    "rays": 147456,
+    "resolved_without_lane_tests": 0.82666015625,
+    "tests_per_group": 0.9747992621527778,
+    "errors": 0
+  },
+  "1": {
+    "rays": 147456,
+    "resolved_without_lane_tests": 0.7736545138888888,
+    "tests_per_group": 1.3904893663194444,
+    "errors": 0
+  }
+}
