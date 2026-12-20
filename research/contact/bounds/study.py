@@ -272,11 +272,12 @@ def fence():
     return test("fence", np.minimum(a, b), np.maximum(a, b))
 
 
-report["unions"] = unions()
-fn = classifier()
-report["regional"] = {k: region(fn, k) for k in ["thin", "thick", "embedded"]}
-report["unions"]["fence"] = fence()
-# Phase-locked gaps between adjacent 128-grid midpoints.
-gap = np.arange(12)[None, :] + rng.uniform(0.14, 0.16, (4096, 1))
-report["unions"]["fine_gaps"] = test("fine_gaps", gap, gap + 0.20)
-print(json.dumps(report, indent=2))
+if __name__ == "__main__":
+    report["unions"] = unions()
+    fn = classifier()
+    report["regional"] = {k: region(fn, k) for k in ["thin", "thick", "embedded"]}
+    report["unions"]["fence"] = fence()
+    # Phase-locked gaps between adjacent 128-grid midpoints.
+    gap = np.arange(12)[None, :] + rng.uniform(0.14, 0.16, (4096, 1))
+    report["unions"]["fine_gaps"] = test("fine_gaps", gap, gap + 0.20)
+    print(json.dumps(report, indent=2))
