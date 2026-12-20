@@ -1,0 +1,11 @@
+{
+  "rays": 131072,
+  "hit": 27276,
+  "unknown": 43350,
+  "no_fallback_packets": 302,
+  "packets": 8192,
+  "brute_probes": 1048576,
+  "fallback_probe_slots": 585744,
+  "hierarchy_reads": 166086,
+  "mismatches": 0
+}
