@@ -1,0 +1,66 @@
+{
+  "random": {
+    "n": 4096,
+    "fine": 0.008429911013077525,
+    "continuous": 1.3476974986769685e-08,
+    "maximum": 5.960464477539063e-08,
+    "mean_peak": 7.2216796875,
+    "max_peak": 12,
+    "mean_edge_writes": 14.53515625
+  },
+  "duplicates": {
+    "n": 4096,
+    "fine": 0.000731422829816505,
+    "continuous": 1.1840280842366298e-10,
+    "maximum": 9.313225746154785e-10,
+    "mean_peak": 2.948486328125,
+    "max_peak": 3,
+    "mean_edge_writes": 12.0
+  },
+  "slats": {
+    "n": 4096,
+    "fine": 4.647159422663941e-10,
+    "continuous": 4.647159422663941e-10,
+    "maximum": 9.313225746154785e-10,
+    "mean_peak": 12.0,
+    "max_peak": 12,
+    "mean_edge_writes": 12.0
+  },
+  "resonance": {
+    "n": 4096,
+    "fine": 5.975065734046088e-09,
+    "continuous": 1.5207885470318469e-09,
+    "maximum": 4.6566128730773926e-09,
+    "mean_peak": 12.0,
+    "max_peak": 12,
+    "mean_edge_writes": 12.0
+  },
+  "edges": {
+    "n": 7,
+    "fine": 1.2142450013427457e-08,
+    "continuous": 0.0,
+    "maximum": 0.0,
+    "mean_peak": 0.7142857142857143,
+    "max_peak": 1,
+    "mean_edge_writes": 0.2857142857142857
+  },
+  "fence": {
+    "n": 8192,
+    "fine": 0.007661716296815942,
+    "continuous": 1.5207396531966743e-08,
+    "maximum": 5.8673322200775146e-08,
+    "mean_peak": 5.991455078125,
+    "max_peak": 8,
+    "mean_edge_writes": 13.35302734375,
+    "motion": 2.1225562758909258e-08
+  },
+  "fine_gaps": {
+    "n": 4096,
+    "fine": 0.07499999957873466,
+    "continuous": 2.1518636955909747e-09,
+    "maximum": 4.6566128730773926e-09,
+    "mean_peak": 12.0,
+    "max_peak": 12,
+    "mean_edge_writes": 0.0
+  }
+}
