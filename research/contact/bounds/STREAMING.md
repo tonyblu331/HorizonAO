@@ -1,5 +1,7 @@
 # Streaming visibility and moving mesh tests
 
+See [R15–R21](R15-R21.md) for the 16-byte variants and 1440p benchmark.
+
 Follow-up to the bounded visibility study in this folder. Run each command
 in a fresh process from this directory with the parent study dependencies.
 The JSON files record software results. No production defaults changed.
@@ -76,11 +78,10 @@ The shader performed 66,924 explicit lane-triangle tests plus packet work
 against up to 638,976 triangle candidates. Testing every lane against every
 triangle is a naive reference count, not a competitive traversal benchmark.
 
-Float32 alone missed one decision. The shader flags near-edge lanes and the
-host solves their linear systems in float64 independently of the float64
-Moller-Trumbore reference. 21 of 393,216 lanes took that path. Zero residual
-errors. The tolerance is empirical. There is no general numerical proof,
-GPU-only robustness claim or support for degenerate/coplanar conventions.
+The first float32 implementation missed one decision and used float64
+host correction. [R18](R15-R21.md) supersedes this path with a WGSL retry
+for 21 of 393,216 lanes. No observed errors remain on this fixture. This
+is not a guarantee for arbitrary scales or degenerate geometry.
 Varying directions within a patch would invalidate these affine bounds.
 
 ## R14 · Conservative front-depth control
