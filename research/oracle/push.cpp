@@ -7,6 +7,7 @@
 #include "oracle.cpp"
 #undef main
 #include <chrono>
+#include <string>
 #include <immintrin.h>
 
 struct Face {
@@ -536,7 +537,109 @@ static void error(const Kept& fine, const Kept& coarse, float fineTexel, float t
          100 * bad / points);
 }
 
-int main() {
+// Scene, directions and reference answers for the GPU prototype. Little-endian:
+// a u32 header length, a JSON header, then the float and u32 blocks it lists.
+static void exportScene(const char* path) {
+  const int DIRS = 64, FR = 9, SAMPLES = 8192;
+  V world[DIRS];
+  for (int i = 0; i < DIRS; i++) {
+    float z = 1 - 2 * (i + .5f) / DIRS, r = std::sqrt(1 - z * z), phi = 2.3999632f * i;
+    world[i] = {r * std::cos(phi), z, r * std::sin(phi)};
+  }
+  std::vector<float> blob;
+  auto put = [&](const void* p, size_t words) {
+    size_t at = blob.size();
+    blob.resize(at + words);
+    memcpy(blob.data() + at, p, words * 4);
+    return at;
+  };
+  std::string head = "{";
+  auto key = [&](const std::string& k, size_t at, size_t words) {
+    head += "\"" + k + "\":[" + std::to_string(at) + "," + std::to_string(words) + "],";
+  };
+  key("dirs", put(world, DIRS * 3), DIRS * 3);
+  std::vector<Tri> moving;
+  const float speeds[2] = {1, .25f}, sizes[2] = {.025f, .0125f};
+  for (int s = 0; s < 2; s++) {
+    size_t at = blob.size();
+    for (int fr = 0; fr < FR; fr++) {
+      movingScene(moving, .05f * fr * speeds[s]);
+      put(moving.data(), moving.size() * 9);
+    }
+    key("tris" + std::to_string(s), at, blob.size() - at);
+  }
+  for (int z = 0; z < 2; z++) {
+    size_t texels;
+    std::vector<Face> fs = faces(sizes[z], texels);
+    std::vector<float> rec;
+    std::vector<std::vector<int>> local(fs.size());
+    for (size_t i = 0; i < fs.size(); i++) {
+      const Face& f = fs[i];
+      std::vector<std::pair<float, int>> up;
+      for (int j = 0; j < DIRS; j++)
+        if (dot(world[j], f.n) > .02f) up.push_back({-dot(world[j], f.n), j});
+      std::sort(up.begin(), up.end());
+      for (size_t k = 0; k < up.size() && k < 32; k++) local[i].push_back(up[k].second);
+      float row[16] = {f.o.x, f.o.y, f.o.z, (float)f.w, f.u.x, f.u.y, f.u.z, (float)f.h,
+                       f.v.x, f.v.y, f.v.z, (float)f.first, f.n.x, f.n.y, f.n.z, (float)local[i].size()};
+      rec.insert(rec.end(), row, row + 16);
+      for (int k = 0; k < 32; k++) rec.push_back(k < (int)local[i].size() ? (float)local[i][k] : -1);
+    }
+    key("faces" + std::to_string(z), put(rec.data(), rec.size()), rec.size());
+    // Sample points within one radius of where movers go.
+    V lo{1e30f, 1e30f, 1e30f}, hi{-1e30f, -1e30f, -1e30f};
+    movingScene(moving, 0);
+    for (const Tri& t : moving)
+      for (V p : {t.a, t.b, t.c}) lo = vmin(lo, p), hi = vmax(hi, p);
+    std::vector<std::pair<int, int>> near;  // face, texel within face
+    for (size_t i = 0; i < fs.size(); i++)
+      for (int y = 0; y < fs[i].h; y++)
+        for (int x = 0; x < fs[i].w; x++) {
+          V o = fs[i].o + fs[i].u * ((x + .5f) * fs[i].size) + fs[i].v * ((y + .5f) * fs[i].size);
+          V gap = vmax(vmax(lo - o, o - hi), V{0, 0, 0});
+          if (dot(gap, gap) < 1) near.push_back({(int)i, y * fs[i].w + x});
+        }
+    std::vector<std::pair<int, int>> pick;
+    std::vector<uint32_t> ids;
+    for (int i = 0; i < SAMPLES; i++) {
+      pick.push_back(near[(size_t)i * near.size() / SAMPLES]);
+      ids.push_back((uint32_t)(fs[pick.back().first].first + pick.back().second));
+    }
+    key("sample" + std::to_string(z), put(ids.data(), ids.size()), ids.size());
+    for (int s = 0; s < 2; s++) {
+      std::vector<uint32_t> truth;
+      for (int fr = 0; fr < FR; fr++) {
+        movingScene(moving, .05f * fr * speeds[s]);
+        Bvh db;
+        db.build(moving);
+        for (auto& [i, t] : pick) {
+          const Face& f = fs[i];
+          V o = f.o + f.u * ((t % f.w + .5f) * f.size) + f.v * ((t / f.w + .5f) * f.size);
+          uint32_t mask = 0, work = 0;
+          for (size_t k = 0; k < local[i].size(); k++)
+            if (db.trace(o, world[local[i][k]], 1, work) >= 0) mask |= 1u << k;
+          truth.push_back(mask);
+        }
+      }
+      key("truth" + std::to_string(z) + std::to_string(s), put(truth.data(), truth.size()), truth.size());
+    }
+    head += "\"texels" + std::to_string(z) + "\":" + std::to_string(texels) + ",";
+  }
+  head += "\"movers\":[";
+  for (int n : movers()) head += std::to_string(n) + ",";
+  head.back() = ']';
+  head += ",\"sizes\":[0.025,0.0125],\"speeds\":[1,0.25],\"frames\":9,\"samples\":8192}";
+  while (head.size() % 4) head += ' ';
+  uint32_t n = (uint32_t)head.size();
+  FILE* out = fopen(path, "wb");
+  fwrite(&n, 4, 1, out);
+  fwrite(head.data(), 1, n, out);
+  fwrite(blob.data(), 4, blob.size(), out);
+  fclose(out);
+}
+
+int main(int argc, char** argv) {
+  if (argc == 3 && !strcmp(argv[1], "export")) return exportScene(argv[2]), 0;
   const float fineTexel = .0125f;
   printf("| Casting | Texel | Speed | Casts per change | Rows or views per change | Writes per change | Push ms | Re-trace all ms | Push wrong |\n");
   printf("| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |\n");
