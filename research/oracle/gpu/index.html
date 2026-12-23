@@ -1,0 +1,702 @@
+<!doctype html>
+<meta charset="utf-8" />
+<title>Push against depth maps</title>
+<style>
+  body { font: 14px/1.5 ui-monospace, monospace; margin: 24px; max-width: 100ch; }
+  button { font: inherit; padding: 6px 14px; }
+</style>
+<h1>Push against redrawn depth maps</h1>
+<p>Keep this tab in front. The rule is in the README beside this page.</p>
+<button id="run" disabled>Run</button>
+<pre id="log">Loading…</pre>
+<script type="module">
+const DIRS = 64
+const RAYS = 32
+const BATCH = 8
+const params = new URLSearchParams(location.search)
+const quick = params.has('quick') // correctness only, few repeats
+const REPEATS = quick ? 3 : 60
+const log = document.getElementById('log')
+const button = document.getElementById('run')
+const say = (line = '') => (log.textContent += `${line}\n`)
+
+// ---- data ----
+
+async function load() {
+  const response = await fetch('data.bin.gz')
+  const stream = response.body.pipeThrough(new DecompressionStream('gzip'))
+  const buffer = await new Response(stream).arrayBuffer()
+  const length = new DataView(buffer).getUint32(0, true)
+  const head = JSON.parse(new TextDecoder().decode(new Uint8Array(buffer, 4, length)))
+  const at = ([start, words], Type = Float32Array) => new Type(buffer, 4 + length + start * 4, words)
+  const movers = head.movers
+  const firstTri = movers.map((_, i) => movers.slice(0, i).reduce((a, b) => a + b, 0))
+  const tris = movers.reduce((a, b) => a + b, 0)
+  return { head, at, movers, firstTri, tris }
+}
+
+function facesOf(data, size) {
+  const raw = data.at(data.head[`faces${size}`])
+  const list = []
+  for (let i = 0; i < raw.length; i += 48) {
+    const r = raw.subarray(i, i + 48)
+    list.push({
+      o: [r[0], r[1], r[2]], w: r[3], u: [r[4], r[5], r[6]], h: r[7],
+      v: [r[8], r[9], r[10]], first: r[11], n: [r[12], r[13], r[14]], rays: r[15],
+      dirs: Array.from(r.subarray(16, 48)),
+    })
+  }
+  return list
+}
+
+// Bounds of each mover in one frame.
+function boundsOf(data, frames, fr) {
+  return data.movers.map((count, m) => {
+    const lo = [1e9, 1e9, 1e9]
+    const hi = [-1e9, -1e9, -1e9]
+    const from = (fr * data.tris + data.firstTri[m]) * 9
+    for (let i = from; i < from + count * 9; i++) {
+      const axis = i % 3
+      lo[axis] = Math.min(lo[axis], frames[i])
+      hi[axis] = Math.max(hi[axis], frames[i])
+    }
+    return [lo, hi]
+  })
+}
+
+// ---- GPU helpers ----
+
+let device
+
+function buffer(data, usage) {
+  const size = Math.max(16, Math.ceil((data.byteLength ?? data) / 4) * 4)
+  const made = device.createBuffer({ size, usage: usage | GPUBufferUsage.COPY_DST })
+  if (data.byteLength) device.queue.writeBuffer(made, 0, data)
+  return made
+}
+
+const storage = (data) => buffer(data, GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_SRC)
+
+async function read(source, bytes) {
+  const target = device.createBuffer({ size: bytes, usage: GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST })
+  const encoder = device.createCommandEncoder()
+  encoder.copyBufferToBuffer(source, 0, target, 0, bytes)
+  device.queue.submit([encoder.finish()])
+  await target.mapAsync(GPUMapMode.READ)
+  const copy = new Uint32Array(target.getMappedRange().slice(0))
+  target.destroy()
+  return copy
+}
+
+const bind = (pipeline, buffers) =>
+  device.createBindGroup({
+    layout: pipeline.getBindGroupLayout(0),
+    entries: buffers.map(([binding, resource]) => ({
+      binding,
+      resource: resource instanceof GPUBuffer ? { buffer: resource } : resource,
+    })),
+  })
+
+async function module(code) {
+  const made = device.createShaderModule({ code })
+  const info = await made.getCompilationInfo()
+  const errors = info.messages.filter((m) => m.type === 'error')
+  if (errors.length) throw new Error(errors.map((m) => `${m.lineNum}: ${m.message}`).join('\n'))
+  return made
+}
+
+// Both methods store triangles as tightly packed xyz floats.
+const SHARED = /* wgsl */ `
+struct Face { o: vec4f, u: vec4f, v: vec4f, n: vec4f, }
+@group(0) @binding(0) var<storage, read> tris: array<f32>;
+fn corner(i: u32) -> vec3f { return vec3f(tris[i * 3u], tris[i * 3u + 1u], tris[i * 3u + 2u]); }
+`
+
+// ---- push ----
+
+// Lists the surfaces each mover's old or new box can affect, and sizes the draw.
+const CULL = /* wgsl */ `
+struct Face { o: vec4f, u: vec4f, v: vec4f, n: vec4f, }
+struct Step { previous: u32, next: u32, movers: u32, faces: u32, size: f32, kindMovers: u32, }
+@group(0) @binding(0) var<storage, read> faces: array<Face>;
+@group(0) @binding(1) var<storage, read> boxes: array<vec4f>; // (frame * movers + mover) * 2: low, high
+@group(0) @binding(2) var<storage, read> list: array<vec2u>; // mover, its first float
+@group(0) @binding(3) var<uniform> step: Step;
+@group(0) @binding(4) var<storage, read_write> pairs: array<vec2u>;
+@group(0) @binding(5) var<storage, read_write> args: array<atomic<u32>>; // one indirect draw
+
+@compute @workgroup_size(64) fn main(@builtin(global_invocation_id) id: vec3u) {
+  if (id.x >= step.faces || id.y >= step.kindMovers) { return; }
+  let face = faces[id.x];
+  let mover = list[id.y];
+  let a = (step.previous * step.movers + mover.x) * 2u;
+  let b = (step.next * step.movers + mover.x) * 2u;
+  let lo = min(boxes[a].xyz, boxes[b].xyz);
+  let hi = max(boxes[a + 1u].xyz, boxes[b + 1u].xyz);
+  let across = face.u.xyz * (face.o.w * step.size);
+  let along = face.v.xyz * (face.u.w * step.size);
+  let low = face.o.xyz + min(across, vec3f(0.0)) + min(along, vec3f(0.0));
+  let high = face.o.xyz + max(across, vec3f(0.0)) + max(along, vec3f(0.0));
+  if (any(lo > high + 1.0) || any(hi < low - 1.0)) { return; }
+  let above = dot((lo + hi) * 0.5 - face.o.xyz, face.n.xyz);
+  let spread = dot(abs(face.n.xyz), hi - lo) * 0.5;
+  if (above + spread <= 0.0 || above - spread >= 1.0) { return; }
+  pairs[atomicAdd(&args[1], 32u) / 32u] = vec2u(id.x, mover.y);
+}
+`
+
+const PUSH = /* wgsl */ `${SHARED}
+struct Draw { base: u32, size: f32, target_: vec2f, }
+@group(0) @binding(1) var<storage, read> faces: array<Face>;
+@group(0) @binding(2) var<storage, read> faceDirs: array<u32>;
+@group(0) @binding(3) var<storage, read> dirs: array<vec4f>;
+@group(0) @binding(4) var<storage, read> pairs: array<vec2u>; // face, first triangle of the mover
+@group(0) @binding(5) var<uniform> draw: Draw;
+@group(0) @binding(6) var<storage, read_write> count: array<atomic<i32>>;
+@group(0) @binding(7) var<storage, read_write> ao: array<atomic<i32>>;
+
+struct Out {
+  @builtin(position) @invariant position: vec4f,
+  @location(0) @interpolate(flat) face: u32,
+  @location(1) @interpolate(flat) ray: u32,
+}
+
+@vertex fn vs(@builtin(vertex_index) vertex: u32, @builtin(instance_index) instance: u32) -> Out {
+  let pair = pairs[instance / 32u];
+  let ray = instance % 32u;
+  let face = faces[pair.x];
+  var out: Out;
+  out.face = pair.x;
+  out.ray = ray;
+  out.position = vec4f(0.0, 0.0, 2.0, 1.0); // clipped
+  if (f32(ray) >= face.n.w) { return out; }
+  let d = dirs[faceDirs[pair.x * 32u + ray]].xyz;
+  let dn = dot(d, face.n.xyz);
+  let size = vec2f(face.o.w, face.u.w);
+  let first = draw.base + pair.y + vertex - vertex % 3u;
+  var lo = vec2f(1e9);
+  var hi = vec2f(-1e9);
+  var low = 1e9;
+  var high = -1e9;
+  var at = vec3f(0.0);
+  for (var i = 0u; i < 3u; i++) {
+    let p = corner(first + i);
+    let h = dot(p - face.o.xyz, face.n.xyz);
+    let q = p - d * (h / dn) - face.o.xyz;
+    let texel = vec2f(dot(q, face.u.xyz), dot(q, face.v.xyz)) / draw.size;
+    lo = min(lo, texel);
+    hi = max(hi, texel);
+    low = min(low, h);
+    high = max(high, h);
+    if (i == vertex % 3u) { at = vec3f(texel, h / dn); }
+  }
+  if (any(hi < vec2f(0.0)) || any(lo > size) || high < 0.0 || low > dn) { return out; }
+  // The hardware clips depth to 0..1, which is exactly distance 0..1 along the ray.
+  out.position = vec4f(at.x / draw.target_.x * 2.0 - 1.0, 1.0 - at.y / draw.target_.y * 2.0, at.z, 1.0);
+  return out;
+}
+
+fn texelOf(in: Out) -> u32 {
+  let face = faces[in.face];
+  let p = vec2u(in.position.xy);
+  if (p.x >= u32(face.o.w) || p.y >= u32(face.u.w)) { discard; }
+  return u32(face.v.w) + p.y * u32(face.o.w) + p.x;
+}
+
+@fragment fn add(in: Out) -> @location(0) vec4f {
+  let texel = texelOf(in);
+  if (atomicAdd(&count[texel * 32u + in.ray], 1) == 0) { atomicAdd(&ao[texel], 1); }
+  return vec4f(0.0);
+}
+
+@fragment fn sub(in: Out) -> @location(0) vec4f {
+  let texel = texelOf(in);
+  if (atomicSub(&count[texel * 32u + in.ray], 1) == 1) { atomicSub(&ao[texel], 1); }
+  return vec4f(0.0);
+}
+`
+
+async function makePush(scene) {
+  const { data, faces, size, texels, faceBuffer, dirsBuffer, faceDirsBuffer, triBuffer, bounds } = scene
+  const code = await module(PUSH)
+  const width = Math.max(...faces.map((f) => f.w))
+  const height = Math.max(...faces.map((f) => f.h))
+  const target = device.createTexture({ size: [width, height], format: 'r8unorm', usage: GPUTextureUsage.RENDER_ATTACHMENT })
+  const view = target.createView()
+  const layout = device.createPipelineLayout({
+    bindGroupLayouts: [
+      device.createBindGroupLayout({
+        entries: [0, 1, 2, 3, 4, 5, 6, 7].map((binding) => ({
+          binding,
+          visibility: binding < 5 ? GPUShaderStage.VERTEX | (binding === 1 ? GPUShaderStage.FRAGMENT : 0)
+            : binding === 5 ? GPUShaderStage.VERTEX : GPUShaderStage.FRAGMENT,
+          buffer: { type: binding === 5 ? 'uniform' : binding > 5 ? 'storage' : 'read-only-storage' },
+        })),
+      }),
+    ],
+  })
+  const pipeline = (entryPoint) =>
+    device.createRenderPipeline({
+      layout,
+      vertex: { module: code, entryPoint: 'vs' },
+      fragment: { module: code, entryPoint, targets: [{ format: 'r8unorm', writeMask: 0 }] },
+      primitive: { topology: 'triangle-list', cullMode: 'none' },
+    })
+  const add = pipeline('add')
+  const sub = pipeline('sub')
+  const count = storage(texels * RAYS * 4)
+  const ao = storage(texels * 4)
+
+  const kinds = [...new Set(data.movers)]
+  const cull = device.createComputePipeline({ layout: 'auto', compute: { module: await module(CULL) } })
+  const boxes = storage(new Float32Array(bounds.flatMap((frame) => frame.flatMap(([lo, hi]) => [...lo, 0, ...hi, 0]))))
+  const culls = kinds.map((tris) => {
+    const list = data.movers.flatMap((n, m) => (n === tris ? [m, data.firstTri[m] * 3] : []))
+    const movers = list.length / 2
+    const made = {
+      tris,
+      movers,
+      list: storage(new Uint32Array(list)),
+      step: buffer(32, GPUBufferUsage.UNIFORM),
+      pairs: storage(faces.length * movers * 8),
+      args: buffer(16, GPUBufferUsage.STORAGE | GPUBufferUsage.INDIRECT),
+    }
+    made.group = bind(cull, [[0, faceBuffer], [1, boxes], [2, made.list], [3, made.step], [4, made.pairs], [5, made.args]])
+    return made
+  })
+  const uniforms = Array.from({ length: data.head.frames }, (_, fr) => {
+    const made = buffer(16, GPUBufferUsage.UNIFORM)
+    const words = new ArrayBuffer(16)
+    new Uint32Array(words)[0] = fr * data.tris * 3
+    new Float32Array(words).set([size, width, height], 1)
+    device.queue.writeBuffer(made, 0, words)
+    return made
+  })
+  const groups = new Map()
+  const group = (kind, fr) => {
+    const key = `${kind}.${fr}`
+    if (!groups.has(key)) {
+      groups.set(key, device.createBindGroup({
+        layout: layout && add.getBindGroupLayout(0),
+        entries: [triBuffer, faceBuffer, faceDirsBuffer, dirsBuffer, culls[kind].pairs, uniforms[fr], count, ao]
+          .map((b, binding) => ({ binding, resource: { buffer: b } })),
+      }))
+    }
+    return groups.get(key)
+  }
+
+  return {
+    ao,
+    // previous = null draws the first frame from nothing
+    encode(encoder, previous, next, timestamps) {
+      if (previous === null) {
+        encoder.clearBuffer(count)
+        encoder.clearBuffer(ao)
+      }
+      const finding = encoder.beginComputePass({
+        timestampWrites: timestamps && { querySet: timestamps, beginningOfPassWriteIndex: 0 },
+      })
+      finding.setPipeline(cull)
+      for (const kind of culls) {
+        const step = new ArrayBuffer(32)
+        new Uint32Array(step).set([previous ?? next, next, data.movers.length, faces.length])
+        new Float32Array(step).set([size], 4)
+        new Uint32Array(step).set([kind.movers], 5)
+        device.queue.writeBuffer(kind.step, 0, step)
+        device.queue.writeBuffer(kind.args, 0, new Uint32Array([kind.tris * 3, 0, 0, 0]))
+        finding.setBindGroup(0, kind.group)
+        finding.dispatchWorkgroups(Math.ceil(faces.length / 64), kind.movers)
+      }
+      finding.end()
+      const pass = encoder.beginRenderPass({
+        colorAttachments: [{ view, loadOp: 'clear', storeOp: 'discard' }],
+        timestampWrites: timestamps && { querySet: timestamps, endOfPassWriteIndex: 1 },
+      })
+      for (const [pipelineNow, fr] of [[add, next], [sub, previous]]) {
+        if (fr === null) continue
+        pass.setPipeline(pipelineNow)
+        culls.forEach((kind, i) => {
+          pass.setBindGroup(0, group(i, fr))
+          pass.drawIndirect(kind.args, 0)
+        })
+      }
+      pass.end()
+    },
+    async masks(sample) {
+      const counts = await read(count, texels * RAYS * 4)
+      return sample.map((t) => {
+        let mask = 0
+        for (let k = 0; k < RAYS; k++) if (counts[t * RAYS + k]) mask |= 1 << k
+        return mask >>> 0
+      })
+    },
+    destroy() {
+      for (const b of [count, ao, boxes, ...uniforms, ...culls.flatMap((k) => [k.list, k.step, k.pairs, k.args])]) b.destroy()
+      target.destroy()
+    },
+  }
+}
+
+// ---- depth maps ----
+
+const MAP = /* wgsl */ `${SHARED}
+struct Map { e1: vec4f, e2: vec4f, d: vec4f, window: vec4f, base: u32, }
+@group(0) @binding(1) var<uniform> map: Map;
+struct Out { @builtin(position) position: vec4f, @location(0) depth: f32, }
+@vertex fn vs(@builtin(vertex_index) vertex: u32) -> Out {
+  let p = corner(map.base + vertex);
+  let q = (vec2f(dot(p, map.e1.xyz), dot(p, map.e2.xyz)) - map.window.xy) / map.window.zw;
+  return Out(vec4f(q.x * 2.0 - 1.0, 1.0 - q.y * 2.0, 0.5, 1.0), dot(p, map.d.xyz));
+}
+// Max blending keeps the farthest surface in r and the nearest, negated, in g.
+@fragment fn fs(in: Out) -> @location(0) vec4f { return vec4f(in.depth, -in.depth, 0.0, 0.0); }
+`
+
+const LOOKUP = /* wgsl */ `
+struct Face { o: vec4f, u: vec4f, v: vec4f, n: vec4f, }
+struct Map { e1: vec4f, e2: vec4f, d: vec4f, window: vec4f, base: u32, }
+struct Batch { first: u32, size: f32, resolution: f32, texels: u32, width: u32, }
+@group(0) @binding(0) var<storage, read> faces: array<Face>;
+@group(0) @binding(1) var<storage, read> slots: array<i32>; // face * 64 + direction -> local ray or -1
+@group(0) @binding(2) var<storage, read> owner: array<u32>; // texel -> face
+@group(0) @binding(3) var<storage, read> maps: array<Map>;
+@group(0) @binding(4) var<uniform> batch: Batch;
+@group(0) @binding(5) var<storage, read_write> mask: array<u32>;
+@group(0) @binding(6) var m0: texture_2d<f32>;
+@group(0) @binding(7) var m1: texture_2d<f32>;
+@group(0) @binding(8) var m2: texture_2d<f32>;
+@group(0) @binding(9) var m3: texture_2d<f32>;
+@group(0) @binding(10) var m4: texture_2d<f32>;
+@group(0) @binding(11) var m5: texture_2d<f32>;
+@group(0) @binding(12) var m6: texture_2d<f32>;
+@group(0) @binding(13) var m7: texture_2d<f32>;
+
+fn fetch(i: u32, p: vec2i) -> vec2f {
+  switch i {
+    case 0u: { return textureLoad(m0, p, 0).xy; }
+    case 1u: { return textureLoad(m1, p, 0).xy; }
+    case 2u: { return textureLoad(m2, p, 0).xy; }
+    case 3u: { return textureLoad(m3, p, 0).xy; }
+    case 4u: { return textureLoad(m4, p, 0).xy; }
+    case 5u: { return textureLoad(m5, p, 0).xy; }
+    case 6u: { return textureLoad(m6, p, 0).xy; }
+    default: { return textureLoad(m7, p, 0).xy; }
+  }
+}
+
+@compute @workgroup_size(64) fn main(@builtin(global_invocation_id) id: vec3u) {
+  let texel = id.y * batch.width + id.x;
+  if (texel >= batch.texels) { return; }
+  let f = owner[texel];
+  let face = faces[f];
+  let local = texel - u32(face.v.w);
+  let w = u32(face.o.w);
+  let o = face.o.xyz + face.u.xyz * ((f32(local % w) + 0.5) * batch.size)
+    + face.v.xyz * ((f32(local / w) + 0.5) * batch.size);
+  var bits = 0u;
+  for (var i = 0u; i < 8u; i++) {
+    let k = slots[f * 64u + batch.first + i];
+    if (k < 0) { continue; }
+    let map = maps[batch.first + i];
+    let q = (vec2f(dot(o, map.e1.xyz), dot(o, map.e2.xyz)) - map.window.xy) / map.window.zw;
+    if (any(q < vec2f(0.0)) || any(q >= vec2f(1.0))) { continue; }
+    let depths = fetch(i, vec2i(q * batch.resolution));
+    let here = dot(o, map.d.xyz);
+    let far = depths.x - here;
+    let near = -depths.y - here;
+    if ((far > 1e-3 && far <= 1.0) || (near > 1e-3 && near <= 1.0)) { bits |= 1u << u32(k); }
+  }
+  mask[texel] |= bits;
+}
+`
+
+async function makeDepth(scene, resolution) {
+  const { data, faces, size, texels, faceBuffer, triBuffer, bounds, world } = scene
+  const mapModule = await module(MAP)
+  const draw = device.createRenderPipeline({
+    layout: 'auto',
+    vertex: { module: mapModule, entryPoint: 'vs' },
+    fragment: {
+      module: mapModule,
+      entryPoint: 'fs',
+      targets: [{ format: 'rg16float', blend: {
+        color: { operation: 'max', srcFactor: 'one', dstFactor: 'one' },
+        alpha: { operation: 'max', srcFactor: 'one', dstFactor: 'one' },
+      } }],
+    },
+    primitive: { cullMode: 'none' },
+  })
+  const lookup = device.createComputePipeline({ layout: 'auto', compute: { module: await module(LOOKUP) } })
+  const textures = Array.from({ length: BATCH }, () =>
+    device.createTexture({
+      size: [resolution, resolution],
+      format: 'rg16float',
+      usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING,
+    }),
+  )
+  const views = textures.map((t) => t.createView())
+
+  // One window per direction: everything the movers ever cover.
+  const windows = world.map((d) => {
+    const helper = Math.abs(d[1]) < 0.9 ? [0, 1, 0] : [1, 0, 0]
+    const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]
+    const unit = (a) => a.map((x) => x / Math.hypot(...a))
+    const e1 = unit(cross(helper, d))
+    const e2 = cross(d, e1)
+    const lo = [1e9, 1e9]
+    const hi = [-1e9, -1e9]
+    for (const frame of bounds) {
+      for (const [a, b] of frame) {
+        for (let c = 0; c < 8; c++) {
+          const p = [c & 1 ? b[0] : a[0], c & 2 ? b[1] : a[1], c & 4 ? b[2] : a[2]]
+          for (const [i, e] of [e1, e2].entries()) {
+            const x = p[0] * e[0] + p[1] * e[1] + p[2] * e[2]
+            lo[i] = Math.min(lo[i], x)
+            hi[i] = Math.max(hi[i], x)
+          }
+        }
+      }
+    }
+    return [e1, e2, d, [lo[0], lo[1], hi[0] - lo[0], hi[1] - lo[1]]]
+  })
+  const mapWords = (fr) => {
+    const words = new ArrayBuffer(DIRS * 80)
+    const floats = new Float32Array(words)
+    const ints = new Uint32Array(words)
+    windows.forEach(([e1, e2, d, window], j) => {
+      floats.set([...e1, 0, ...e2, 0, ...d, 0, ...window], j * 20)
+      ints[j * 20 + 16] = fr * data.tris * 3
+    })
+    return words
+  }
+  const mapStore = storage(mapWords(0))
+  const mapUniforms = Array.from({ length: data.head.frames }, (_, fr) => {
+    const words = mapWords(fr)
+    return Array.from({ length: DIRS }, (_, j) => buffer(new Uint8Array(words, j * 80, 80), GPUBufferUsage.UNIFORM))
+  })
+  const drawGroups = mapUniforms.map((row) => row.map((u) => bind(draw, [[0, triBuffer], [1, u]])))
+
+  const slots = new Int32Array(faces.length * DIRS).fill(-1)
+  const owner = new Uint32Array(texels)
+  faces.forEach((face, f) => {
+    owner.fill(f, face.first, face.first + face.w * face.h)
+    for (let k = 0; k < face.rays; k++) slots[f * DIRS + face.dirs[k]] = k
+  })
+  const slotBuffer = storage(slots)
+  const ownerBuffer = storage(owner)
+  const mask = storage(texels * 4)
+  const width = 64 * Math.ceil(Math.sqrt(texels) / 64)
+  const batches = Array.from({ length: DIRS / BATCH }, (_, b) => {
+    const words = new ArrayBuffer(32)
+    new Uint32Array(words).set([b * BATCH], 0)
+    new Float32Array(words).set([size, resolution], 1)
+    new Uint32Array(words).set([texels, width], 3)
+    return buffer(new Uint8Array(words), GPUBufferUsage.UNIFORM)
+  })
+  const lookups = batches.map((uniform) =>
+    bind(lookup, [[0, faceBuffer], [1, slotBuffer], [2, ownerBuffer], [3, mapStore], [4, uniform], [5, mask],
+      ...views.map((v, i) => [6 + i, v])]),
+  )
+
+  return {
+    encode(encoder, _previous, next, timestamps) {
+      encoder.clearBuffer(mask)
+      for (let b = 0; b < DIRS / BATCH; b++) {
+        for (let i = 0; i < BATCH; i++) {
+          const pass = encoder.beginRenderPass({
+            colorAttachments: [{ view: views[i], loadOp: 'clear', storeOp: 'store', clearValue: [-1e4, -1e4, 0, 0] }],
+            timestampWrites: timestamps && b === 0 && i === 0
+              ? { querySet: timestamps, beginningOfPassWriteIndex: 0 } : undefined,
+          })
+          pass.setPipeline(draw)
+          pass.setBindGroup(0, drawGroups[next][b * BATCH + i])
+          pass.draw(data.tris * 3)
+          pass.end()
+        }
+        const pass = encoder.beginComputePass({
+          timestampWrites: timestamps && b === DIRS / BATCH - 1
+            ? { querySet: timestamps, endOfPassWriteIndex: 1 } : undefined,
+        })
+        pass.setPipeline(lookup)
+        pass.setBindGroup(0, lookups[b])
+        pass.dispatchWorkgroups(width / 64, Math.ceil(texels / width))
+        pass.end()
+      }
+    },
+    async masks(sample) {
+      const all = await read(mask, texels * 4)
+      return sample.map((t) => all[t])
+    },
+    destroy() {
+      for (const b of [mapStore, slotBuffer, ownerBuffer, mask, ...batches, ...mapUniforms.flat()]) b.destroy()
+      for (const t of textures) t.destroy()
+    },
+  }
+}
+
+// ---- measurement ----
+
+const bits = (x) => {
+  let n = 0
+  for (let v = x >>> 0; v; v &= v - 1) n++
+  return n
+}
+
+async function check(method, scene, truth, sample) {
+  let wrong = 0
+  let blocked = 0
+  let rays = 0
+  let aoMismatch = 0
+  let previous = null
+  for (let fr = 0; fr < scene.data.head.frames; fr++) {
+    const encoder = device.createCommandEncoder()
+    method.encode(encoder, previous, fr)
+    device.queue.submit([encoder.finish()])
+    const got = await method.masks(sample)
+    if (method.ao) {
+      const ao = await read(method.ao, scene.texels * 4)
+      sample.forEach((t, i) => (aoMismatch += ao[t] !== bits(got[i])))
+    }
+    if (fr) {
+      got.forEach((mask, i) => {
+        const real = truth[fr * sample.length + i]
+        wrong += bits(mask ^ real)
+        blocked += bits(real)
+        rays += scene.rays[i]
+      })
+    }
+    previous = fr
+  }
+  return { ofBlocked: wrong / Math.max(1, blocked), ofAll: wrong / rays, aoMismatch }
+}
+
+async function time(method, frames) {
+  const query = device.createQuerySet({ type: 'timestamp', count: 2 })
+  const resolve = device.createBuffer({ size: 16, usage: GPUBufferUsage.QUERY_RESOLVE | GPUBufferUsage.COPY_SRC })
+  const result = device.createBuffer({ size: 16, usage: GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST })
+  const gpu = []
+  const first = device.createCommandEncoder()
+  method.encode(first, null, 0)
+  device.queue.submit([first.finish()])
+  // Walk the frames forward and back, so every update is between neighbours.
+  const at = (i) => {
+    const period = 2 * (frames - 1)
+    return i % period < frames ? i % period : period - (i % period)
+  }
+  const warm = quick ? 1 : 10
+  for (let i = 1; i <= warm + REPEATS; i++) {
+    const encoder = device.createCommandEncoder()
+    method.encode(encoder, at(i - 1), at(i), query)
+    encoder.resolveQuerySet(query, 0, 2, resolve, 0)
+    encoder.copyBufferToBuffer(resolve, 0, result, 0, 16)
+    device.queue.submit([encoder.finish()])
+    await result.mapAsync(GPUMapMode.READ)
+    const [begin, end] = new BigUint64Array(result.getMappedRange())
+    if (i > warm) {
+      gpu.push(Number(end - begin) / 1e6)
+    }
+    result.unmap()
+  }
+  query.destroy()
+  const median = (list) => [...list].sort((a, b) => a - b)[Math.floor(list.length / 2)]
+  return { gpu: median(gpu) }
+}
+
+async function run() {
+  const data = await load()
+  const adapter = await navigator.gpu?.requestAdapter({ powerPreference: 'high-performance' })
+  if (!adapter) throw new Error('No WebGPU adapter.')
+  const timed = adapter.features.has('timestamp-query')
+  device = await adapter.requestDevice({
+    requiredFeatures: timed ? ['timestamp-query'] : [],
+    requiredLimits: {
+      maxStorageBufferBindingSize: adapter.limits.maxStorageBufferBindingSize,
+      maxBufferSize: adapter.limits.maxBufferSize,
+      maxStorageBuffersPerShaderStage: adapter.limits.maxStorageBuffersPerShaderStage,
+    },
+  })
+  const failures = []
+  device.onuncapturederror = (e) => failures.push(e.error.message)
+  const info = adapter.info ?? {}
+  const software = adapter.isFallbackAdapter || info.isFallbackAdapter
+    || /swiftshader|llvmpipe|software/i.test(`${info.vendor} ${info.architecture} ${info.description}`)
+  say(`Adapter: ${info.vendor} ${info.architecture} ${info.description}`)
+  if (software) say('SOFTWARE GPU: times below are not evidence.')
+  if (!timed) say('No timestamp queries: error only, no timings and no verdict.')
+  say()
+  say('spacing  speed  method       GPU ms   wrong of blocked  wrong of all')
+
+  const spacings = params.has('coarse') ? [0] : [0, 1]
+  const rows = []
+  for (const z of spacings) {
+    const faces = facesOf(data, z)
+    const texels = data.head[`texels${z}`]
+    const size = data.head.sizes[z]
+    const sample = Array.from(data.at(data.head[`sample${z}`], Uint32Array))
+    const raw = data.at(data.head.dirs)
+    const world = Array.from({ length: DIRS }, (_, j) => [raw[j * 3], raw[j * 3 + 1], raw[j * 3 + 2]])
+    const faceWords = new Float32Array(faces.length * 16)
+    faces.forEach((f, i) => faceWords.set([...f.o, f.w, ...f.u, f.h, ...f.v, f.first, ...f.n, f.rays], i * 16))
+    const faceDirs = new Uint32Array(faces.flatMap((f) => f.dirs.map((d) => Math.max(0, d))))
+    const dirWords = new Float32Array(world.flatMap((d) => [...d, 0]))
+    let next = 0
+    const rays = sample.map((t) => {
+      while (t >= faces[next].first + faces[next].w * faces[next].h) next++
+      return faces[next].rays
+    })
+    for (const s of [0, 1]) {
+      const frames = data.at(data.head[`tris${s}`])
+      const scene = {
+        data, faces, size, texels, world, rays,
+        faceBuffer: storage(faceWords),
+        faceDirsBuffer: storage(faceDirs),
+        dirsBuffer: storage(dirWords),
+        triBuffer: storage(frames),
+        bounds: Array.from({ length: data.head.frames }, (_, fr) => boundsOf(data, frames, fr)),
+      }
+      const truth = data.at(data.head[`truth${z}${s}`], Uint32Array)
+      const made = [['push', () => makePush(scene)], ['depth 2048', () => makeDepth(scene, 2048)],
+        ['depth 4096', () => makeDepth(scene, 4096)]]
+      const row = { size, speed: data.head.speeds[s] }
+      for (const [name, make] of made) {
+        const method = await make()
+        const error = await check(method, scene, truth, sample)
+        const spent = timed ? await time(method, data.head.frames) : { gpu: NaN }
+        method.destroy()
+        row[name] = { ...spent, ...error }
+        const percent = (x) => `${(100 * x).toFixed(3)}%`
+        say(`${size.toFixed(4)}   ${String(row.speed).padEnd(5)}  ${name.padEnd(11)}  ${spent.gpu.toFixed(2).padStart(6)}   `
+          + `${percent(error.ofBlocked).padStart(16)}  ${percent(error.ofAll).padStart(12)}`)
+        if (error.aoMismatch) say(`  AO count disagrees with the counters on ${error.aoMismatch} samples`)
+        if (failures.length) throw new Error(failures[0])
+      }
+      rows.push(row)
+      for (const b of [scene.faceBuffer, scene.faceDirsBuffer, scene.dirsBuffer, scene.triBuffer]) b.destroy()
+    }
+  }
+  say()
+  if (software || !timed || quick || spacings.length < 2) return say('No verdict from this run.')
+  const half = rows.every((r) => r.push.gpu < 0.5 * r['depth 2048'].gpu)
+  const exact = rows.every((r) => r.push.ofBlocked <= 0.01)
+  say(`Push under half the depth-map time in all four cases: ${half ? 'yes' : 'no'}`)
+  say(`Push at most 1% wrong of blocked rays in all four cases: ${exact ? 'yes' : 'no'}`)
+  say(half && exact ? 'PASS: keep going with push.' : 'FAIL: stop here.')
+}
+
+load().then(() => {
+  log.textContent = ''
+  button.disabled = false
+  if (params.has('auto')) button.click()
+})
+button.onclick = async () => {
+  button.disabled = true
+  log.textContent = ''
+  try {
+    await run()
+    say('DONE')
+  } catch (error) {
+    say(`STOPPED: ${error.message}`)
+  }
+  button.disabled = false
+}
+</script>
