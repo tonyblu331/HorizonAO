@@ -17,6 +17,23 @@ more rays than changed, so finding the change is the problem.
 
 Limits: one synthetic scene, points on static geometry only, binary visibility.
 
+## Push updates (`push.cpp`)
+
+Moving triangles cast their old and new shadows along each of the 32 directions
+onto nearby static faces, and write only the difference into a per-texel,
+per-direction counter. It matched re-tracing on every ray. Single CPU thread,
+8 frames, static surfaces only.
+
+| Texel | Texels | Push ms per frame | Re-trace all ms per frame |
+| ---: | ---: | ---: | ---: |
+| 0.05 | 72,509 | 57 | 43 |
+| 0.025 | 287,982 | 66 | 149 |
+| 0.0125 | 1,151,778 | 78 | 586 |
+
+Speed 1. Push cost is mostly setup per triangle, face and direction, so it barely
+grows with resolution. The counters take 64 bytes per texel. The likely stronger
+competitor, redrawing 32 directional depth maps on a GPU, has not been measured.
+
 # Certificate lifetime oracle (stopped, no result)
 
 Can visibility certificates with expiry times make ambient occlusion work grow
