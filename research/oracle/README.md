@@ -51,6 +51,18 @@ Welding removes only 23% of edges here, because the blades are loose quads.
 Counters drop from 64 to 32 bytes per texel. Timings moved by up to 50% between
 runs on this machine, so compare within a run.
 
+### Patch casting (rejected)
+
+Each mover is viewed from each surface patch centre, all 32 directions in one
+mask. It gives the same answers as outline casting at the same resolution and is
+slower: 1386 against 63 ms at 0.0125, 317 against 33 ms at 0.025. It is ahead
+only at 0.1 (16 against 20 ms), where re-tracing (13 ms) beats both. It also
+stores 4 bytes per patch per mover.
+
+Coarse patches are not free either. At 0.0125 points that movers reach, taking
+the movers' rays from a patch of 0.025, 0.05 or 0.1 gives AO RMS error of 0.041,
+0.054 or 0.070.
+
 # Certificate lifetime oracle (stopped, no result)
 
 Can visibility certificates with expiry times make ambient occlusion work grow

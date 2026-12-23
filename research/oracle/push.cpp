@@ -7,6 +7,7 @@
 #include "oracle.cpp"
 #undef main
 #include <chrono>
+#include <immintrin.h>
 
 struct Face {
   V o, u, v, n;  // corner (lifted off the surface), unit axes
@@ -176,7 +177,15 @@ static double now() {
   return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now().time_since_epoch()).count();
 }
 
-static void experiment(float texel, float speed, const int frames, bool outline) {
+enum Mode { TRIANGLE, OUTLINE, PATCH };
+
+// One frame's stored result per texel: rays blocked by static geometry, and by movers.
+struct Kept {
+  std::vector<uint32_t> fixed;
+  std::vector<std::vector<uint32_t>> moving;
+};
+
+static void experiment(float texel, float speed, const int frames, Mode mode, Kept* keep = nullptr) {
   size_t texels;
   std::vector<Face> fs = faces(texel, texels);
   std::vector<Tri> fixed = staticScene(), moving, previous;
@@ -193,8 +202,8 @@ static void experiment(float texel, float speed, const int frames, bool outline)
   };
 
   std::vector<uint32_t> fixedMask(texels), pushed(texels);  // pushed: covered by any mover
-  std::vector<uint16_t> count(outline ? 0 : texels * RAYS);
-  std::vector<uint8_t> small(outline ? texels * RAYS : 0);  // movers covering, at most 164
+  std::vector<uint16_t> count(mode == TRIANGLE ? texels * RAYS : 0);
+  std::vector<uint8_t> small(mode == TRIANGLE ? 0 : texels * RAYS);  // movers covering, at most 164
   const std::vector<Mesh> meshes = weld();
   int tallest = 0;
   for (const Face& f : fs) tallest = std::max(tallest, f.h);
@@ -369,16 +378,102 @@ static void experiment(float texel, float speed, const int frames, bool outline)
     }
   };
 
+  // Patch casting: view each mover once from the patch centre, all 32 directions at once.
+  std::vector<uint32_t> seen(mode == PATCH ? texels * meshes.size() : 0);  // last mask per patch and mover
+  std::vector<std::vector<float>> dirs(fs.size(), std::vector<float>(96));
+  for (size_t s = 0; s < fs.size(); s++)
+    for (int k = 0; k < RAYS; k++) {
+      V d = ray(fs[s], k);
+      dirs[s][k] = d.x, dirs[s][32 + k] = d.y, dirs[s][64 + k] = d.z;
+    }
+  auto view = [&](const std::vector<V>& point, const Mesh& m, V o, float above, const float* dir) {
+    uint32_t mask = 0;
+    for (int i = 0; i < m.count; i++) {
+      V a = point[m.corner[i * 3]] - o, b = point[m.corner[i * 3 + 1]] - o, c = point[m.corner[i * 3 + 2]] - o;
+      V n0 = cross(a, b), n1 = cross(b, c), n2 = cross(c, a);
+      float det = dot(a, n1);
+      if (det == 0) continue;
+      float flip = det < 0 ? -1.f : 1.f;
+      n0 = n0 * flip, n1 = n1 * flip, n2 = n2 * flip, det *= flip;
+      work.cast++;
+      for (int k = 0; k < RAYS; k += 8) {
+        __m256 x = _mm256_loadu_ps(dir + k), y = _mm256_loadu_ps(dir + 32 + k), z = _mm256_loadu_ps(dir + 64 + k);
+        auto along = [&](V n) {
+          return _mm256_fmadd_ps(_mm256_set1_ps(n.x), x,
+                                 _mm256_fmadd_ps(_mm256_set1_ps(n.y), y, _mm256_mul_ps(_mm256_set1_ps(n.z), z)));
+        };
+        __m256 s0 = along(n0), s1 = along(n1), s2 = along(n2), zero = _mm256_setzero_ps();
+        __m256 sum = _mm256_add_ps(s0, _mm256_add_ps(s1, s2)), det8 = _mm256_set1_ps(det);
+        __m256 in = _mm256_and_ps(_mm256_cmp_ps(s0, zero, _CMP_GE_OQ), _mm256_cmp_ps(s1, zero, _CMP_GE_OQ));
+        in = _mm256_and_ps(in, _mm256_cmp_ps(s2, zero, _CMP_GE_OQ));
+        // hit distance is det / sum, which must lie in (1e-5, 1)
+        in = _mm256_and_ps(in, _mm256_cmp_ps(det8, sum, _CMP_LT_OQ));
+        in = _mm256_and_ps(in, _mm256_cmp_ps(det8, _mm256_mul_ps(sum, _mm256_set1_ps(1e-5f)), _CMP_GT_OQ));
+        mask |= (uint32_t)_mm256_movemask_ps(in) << k;
+      }
+    }
+    return mask;
+  };
+  auto updatePatch = [&](const std::vector<Tri>& olds, const std::vector<Tri>& news) {
+    std::vector<V> point;
+    for (size_t which = 0; which < meshes.size(); which++) {
+      const Mesh& m = meshes[which];
+      const bool had = !olds.empty();
+      if (had && !memcmp(&olds[m.first], &news[m.first], sizeof(Tri) * m.count)) continue;
+      V lo{1e30f, 1e30f, 1e30f}, hi{-1e30f, -1e30f, -1e30f};
+      for (const std::vector<Tri>* s : {had ? &olds : &news, &news})
+        for (int c = 0; c < m.count * 3; c++) lo = vmin(lo, vertex(*s, m.first, c)), hi = vmax(hi, vertex(*s, m.first, c));
+      point.resize(m.source.size());
+      for (size_t i = 0; i < m.source.size(); i++) point[i] = vertex(news, m.first, m.source[i]);
+      for (size_t s = 0; s < fs.size(); s++) {
+        const Face& f = fs[s];
+        work.cull++;
+        if (lo.x > f.hi.x || hi.x < f.lo.x || lo.y > f.hi.y || hi.y < f.lo.y || lo.z > f.hi.z || hi.z < f.lo.z) continue;
+        V mid = (lo + hi) * .5f, half = (hi - lo) * .5f;
+        float reach = std::fabs(f.n.x) * half.x + std::fabs(f.n.y) * half.y + std::fabs(f.n.z) * half.z;
+        float above = dot(mid - f.o, f.n);
+        if (above + reach <= 0 || above - reach >= 1) continue;
+        // Patches within one radius of the mover's box, in face coordinates.
+        float u = dot(mid - f.o, f.u), v = dot(mid - f.o, f.v);
+        float ru = std::fabs(f.u.x) * half.x + std::fabs(f.u.y) * half.y + std::fabs(f.u.z) * half.z + 1;
+        float rv = std::fabs(f.v.x) * half.x + std::fabs(f.v.y) * half.y + std::fabs(f.v.z) * half.z + 1;
+        int x0 = std::max(0, (int)std::floor((u - ru) / f.size)), x1 = std::min(f.w - 1, (int)std::ceil((u + ru) / f.size));
+        int y0 = std::max(0, (int)std::floor((v - rv) / f.size)), y1 = std::min(f.h - 1, (int)std::ceil((v + rv) / f.size));
+        for (int y = y0; y <= y1; y++)
+          for (int x = x0; x <= x1; x++) {
+            V o = origin(f, x, y);
+            V gap = vmax(vmax(lo - o, o - hi), V{0, 0, 0});
+            if (dot(gap, gap) > 1) continue;
+            work.rows++;  // here: mover views
+            size_t texel_ = f.first + (size_t)y * f.w + x;
+            uint32_t next = view(point, m, o, above, dirs[s].data());
+            uint32_t& last = seen[texel_ * meshes.size() + which];
+            for (uint32_t diff = next ^ last; diff; diff &= diff - 1) {
+              int k = __builtin_ctz(diff);
+              uint8_t& c = small[texel_ * RAYS + k];
+              c += next >> k & 1 ? 1 : -1;
+              if (c) pushed[texel_] |= 1u << k;
+              else pushed[texel_] &= ~(1u << k);
+              work.writes++;
+            }
+            last = next;
+          }
+        // A patch that left reach no longer sees this mover: the box covers old and new, so none can.
+      }
+    }
+  };
+  if (keep) keep->fixed = fixedMask;
+
   const std::vector<int> part = movers();
   std::vector<uint32_t> truth(texels), before(texels);
-  std::vector<V> lo0, hi0;
-  double changed = 0, wrong = 0, rays = 0, pushMs = 0, fullMs = 0, flagMs = 0;
+  double changed = 0, wrong = 0, rays = 0, pushMs = 0, fullMs = 0;
   Work total;
   for (int fr = 0; fr <= frames; fr++) {
     movingScene(moving, .05f * fr * speed);
     double t0 = now();
     work = {};
-    if (outline) updateOutline(previous, moving);
+    if (mode == OUTLINE) updateOutline(previous, moving);
+    else if (mode == PATCH) updatePatch(previous, moving);
     else update(previous, moving);
     double t1 = now();
 
@@ -397,51 +492,6 @@ static void experiment(float texel, float speed, const int frames, bool outline)
         }
     double t2 = now();
 
-    // Pull 2: re-trace only rays that cross a mover's box, old and new together.
-    std::vector<V> lo, hi;
-    size_t at = 0;
-    for (int n : part) {
-      V a{1e30f, 1e30f, 1e30f}, b{-1e30f, -1e30f, -1e30f};
-      for (int i = 0; i < n; i++, at++)
-        for (V p : {moving[at].a, moving[at].b, moving[at].c}) a = vmin(a, p), b = vmax(b, p);
-      lo.push_back(a), hi.push_back(b);
-    }
-    double t3 = now();
-    if (fr) {
-      for (const Face& f : fs)
-        for (int y = 0; y < f.h; y++)
-          for (int x = 0; x < f.w; x++) {
-            size_t t = f.first + (size_t)y * f.w + x;
-            V o = origin(f, x, y);
-            V near0{o.x - 1, o.y - 1, o.z - 1}, near1{o.x + 1, o.y + 1, o.z + 1};
-            int close[164], nc = 0;
-            for (int m = 0; m < 164; m++) {
-              V a = vmin(lo[m], lo0[m]), b = vmax(hi[m], hi0[m]);
-              if (a.x <= near1.x && b.x >= near0.x && a.y <= near1.y && b.y >= near0.y && a.z <= near1.z && b.z >= near0.z)
-                close[nc++] = m;
-            }
-            if (!nc) continue;
-            uint32_t m2 = before[t], w = 0;
-            for (int k = 0; k < RAYS; k++) {
-              if (fixedMask[t] >> k & 1) continue;
-              V d = ray(f, k);
-              V inv = {1 / (std::fabs(d.x) < 1e-9f ? 1e-9f : d.x), 1 / (std::fabs(d.y) < 1e-9f ? 1e-9f : d.y),
-                       1 / (std::fabs(d.z) < 1e-9f ? 1e-9f : d.z)};
-              for (int c = 0; c < nc; c++) {
-                int m = close[c];
-                Node box{vmin(lo[m], lo0[m]), vmax(hi[m], hi0[m]), 0, 0, 0};
-                float enter;
-                if (Bvh::box(box, o, inv, 1, enter)) {
-                  m2 = db.trace(o, d, 1, w) >= 0 ? m2 | 1u << k : m2 & ~(1u << k);
-                  break;
-                }
-              }
-            }
-            if (m2 != truth[t]) return (void)(fprintf(stderr, "flagged re-trace missed a change\n"), exit(1));
-          }
-    }
-    double t4 = now();
-
     for (size_t t = 0; t < texels; t++) {
       uint32_t mine = pushed[t] & ~fixedMask[t];
       if (fr) {
@@ -454,26 +504,50 @@ static void experiment(float texel, float speed, const int frames, bool outline)
     if (fr) {
       pushMs += t1 - t0;
       fullMs += t2 - t1;
-      flagMs += t4 - t2;  // includes the box bounds, t3 is inside
       total.cull += work.cull, total.cast += work.cast, total.rows += work.rows, total.writes += work.writes;
     }
-    (void)t3;
     previous = moving;
-    lo0 = lo, hi0 = hi;
+    if (keep && fr) keep->moving.push_back(truth);
   }
   double c = changed ? changed : 1;
-  printf("| %s | %.4f | %.2f | %.1f | %.1f | %.1f | %.0f | %.0f | %.4f%% |\n", outline ? "outline" : "triangle", texel, speed,
+  printf("| %s | %.4f | %.2f | %.1f | %.1f | %.1f | %.0f | %.0f | %.4f%% |\n", mode == OUTLINE ? "outline" : mode == PATCH ? "patch" : "triangle", texel, speed,
          total.cast / c, total.rows / c, total.writes / c, pushMs / frames, fullMs / frames, 100 * wrong / rays);
   fflush(stdout);
 }
 
+// How wrong is a fine point that borrows the movers' rays from its patch? Static rays stay fine.
+static void error(const Kept& fine, const Kept& coarse, float fineTexel, float texel) {
+  size_t a, b;
+  std::vector<Face> ff = faces(fineTexel, a), cf = faces(texel, b);
+  double squared = 0, points = 0, wrong = 0, bad = 0;
+  for (size_t fr = 0; fr < fine.moving.size(); fr++)
+    for (size_t s = 0; s < ff.size(); s++)
+      for (int y = 0; y < ff[s].h; y++)
+        for (int x = 0; x < ff[s].w; x++) {
+          size_t i = ff[s].first + (size_t)y * ff[s].w + x;
+          int cx = (int)((x + .5f) * cf[s].w / ff[s].w), cy = (int)((y + .5f) * cf[s].h / ff[s].h);
+          size_t j = cf[s].first + (size_t)cy * cf[s].w + cx;
+          uint32_t real = fine.fixed[i] | fine.moving[fr][i], got = fine.fixed[i] | coarse.moving[fr][j];
+          if (!(fine.moving[fr][i] & ~fine.fixed[i]) && !(coarse.moving[fr][j] & ~fine.fixed[i])) continue;
+          double e = (__builtin_popcount(got) - __builtin_popcount(real)) / 32.0;
+          points += 1, squared += e * e, wrong += __builtin_popcount(got ^ real), bad += std::fabs(e) >= 2.0 / 32;
+        }
+  printf("| %.4f | %.4f | %.2f%% | %.2f%% |\n", texel, std::sqrt(squared / points), 100 * wrong / (points * 32),
+         100 * bad / points);
+}
+
 int main() {
-  int welded = 0, all = 0;
-  for (const Mesh& m : weld()) welded += (int)m.edges.size(), all += m.count * 3;
-  printf("%d triangle edges, %d after welding\n\n", all, welded);
-  printf("| Casting | Texel | Speed | Casts per change | Rows per change | Writes per change | Push ms | Re-trace all ms | Push wrong |\n");
+  const float fineTexel = .0125f;
+  printf("| Casting | Texel | Speed | Casts per change | Rows or views per change | Writes per change | Push ms | Re-trace all ms | Push wrong |\n");
   printf("| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |\n");
-  for (float speed : {1.f, .25f})
-    for (float texel : {.05f, .025f, .0125f})
-      for (bool outline : {false, true}) experiment(texel, speed, 8, outline);
+  Kept fine, coarse[3];
+  const float sizes[3] = {.025f, .05f, .1f};
+  experiment(fineTexel, 1, 8, OUTLINE, &fine);
+  experiment(fineTexel, 1, 8, PATCH);
+  for (int i = 0; i < 3; i++) {
+    experiment(sizes[i], 1, 8, OUTLINE);
+    experiment(sizes[i], 1, 8, PATCH, &coarse[i]);
+  }
+  printf("\nAt %.4f points that movers reach:\n\n| Patch | AO RMS error | Rays wrong | Points off by 2/32 or more |\n| ---: | ---: | ---: | ---: |\n", fineTexel);
+  for (int i = 0; i < 3; i++) error(fine, coarse[i], fineTexel, sizes[i]);
 }
