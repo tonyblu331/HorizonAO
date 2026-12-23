@@ -1,0 +1,191 @@
+import { wgslFn } from 'three/tsl'
+
+import { fastArea } from './vbaoProjectedArea'
+
+/** One tile covers 4x4 half-res pixels, which is 8x8 full-res pixels. */
+export const VBAO_TILE_SPAN = 8
+
+/**
+ * Tile layout, 128 bits:
+ * - x bits 0-19: log2 of the nearest view depth, offset by 16, over 32 octaves
+ * - x bits 20-31: square root of the depth span in octaves, rounded up
+ * - y, z, w: sixteen 6 bit steps inside that span. 63 means sky.
+ */
+export const vbaoTileDepthEncodeFn = wgslFn(`
+fn vbaoTileDepthEncode(z0: vec4<f32>, z1: vec4<f32>, z2: vec4<f32>, z3: vec4<f32>) -> vec4<u32> {
+  let z = mat4x4<f32>(z0, z1, z2, z3);
+  var lo = 1e9;
+  var hi = -1e9;
+  for (var i = 0u; i < 16u; i++) {
+    let d = z[i >> 2u][i & 3u];
+    if (d > 0.0) { let l = log2(d); lo = min(lo, l); hi = max(hi, l); }
+  }
+  if (lo > hi) { return vec4<u32>(0u, 0xffffffffu, 0xffffffffu, 0xffffffffu); }
+  let base = u32(clamp(floor((lo + 16.0) * 32768.0), 0.0, 1048575.0));
+  let start = f32(base) / 32768.0 - 16.0;
+  let span = u32(clamp(ceil(sqrt(max(hi - start, 0.0) / 32.0) * 4095.0), 1.0, 4095.0));
+  let root = f32(span) / 4095.0;
+  let width = root * root * 32.0;
+  var tile = vec4<u32>(base | (span << 20u), 0u, 0u, 0u);
+  for (var i = 0u; i < 16u; i++) {
+    let d = z[i >> 2u][i & 3u];
+    var q = 63u;
+    if (d > 0.0) { q = u32(clamp((log2(d) - start) / width * 62.0 + 0.5, 0.0, 62.0)); }
+    let bit = i * 6u;
+    let word = 1u + (bit >> 5u);
+    let at = bit & 31u;
+    tile[word] |= q << at;
+    if (at > 26u) { tile[word + 1u] |= q >> (32u - at); }
+  }
+  return tile;
+}`)
+
+/** View depth of pixel i in a tile, or -1 for sky. */
+export const vbaoTileDepthDecodeFn = wgslFn(`
+fn vbaoTileDepthDecode(tile: vec4<u32>, i: u32) -> f32 {
+  let bit = i * 6u;
+  let word = 1u + (bit >> 5u);
+  let at = bit & 31u;
+  var q = tile[word] >> at;
+  if (at > 26u) { q |= tile[word + 1u] << (32u - at); }
+  q &= 63u;
+  if (q == 63u) { return -1.0; }
+  let root = f32(tile.x >> 20u) / 4095.0;
+  return exp2(f32(tile.x & 1048575u) / 32768.0 - 16.0 + f32(q) / 62.0 * root * root * 32.0);
+}`)
+
+/** View position of a full-res pixel. proj holds m00, m11, m02 and m12 of the projection. */
+export const vbaoPackedViewFn = wgslFn(`
+fn vbaoPackedView(pixel: vec2<f32>, depth: f32, fullSize: vec2<f32>, proj: vec4<f32>) -> vec3<f32> {
+  let ndc = vec2<f32>(1.0, -1.0) * ((pixel + 0.5) / fullSize * 2.0 - 1.0);
+  return vec3<f32>((ndc + proj.zw) * depth / proj.xy, -depth);
+}`)
+
+/** Half-res pixel to the full-res pixel it stands for. */
+export const vbaoPackedFullPixelFn = wgslFn(`
+fn vbaoPackedFullPixel(h: vec2<i32>, fullSize: vec2<f32>) -> vec2<f32> {
+  return min(vec2<f32>(h * 2 + vec2<i32>(h.y & 1, h.x & 1)), fullSize - 1.0);
+}`)
+
+/** Sky visibility for one half-res pixel: 2 slices, 2 sides, 12 steps. */
+export const vbaoPackedTraceFn = wgslFn(
+  `
+fn vbaoPackedTrace(tiles: texture_2d<u32>, halfPixel: vec2<f32>, pixel: vec2<f32>, P: vec3<f32>, N: vec3<f32>, fullSize: vec2<f32>, proj: vec4<f32>, radius: f32, thickness: f32) -> f32 {
+  var order = array<f32, 16>(0.0, 8.0, 2.0, 10.0, 12.0, 4.0, 14.0, 6.0, 3.0, 11.0, 1.0, 9.0, 15.0, 7.0, 13.0, 5.0);
+  let home = vec2<i32>(halfPixel);
+  let halfSize = vec2<i32>(ceil(fullSize * 0.5));
+  let turn = (order[(home.x & 3) + 4 * (home.y & 3)] + 0.5) / 16.0;
+  let shift = (order[(home.y & 3) + 4 * ((home.x + 2) & 3)] + 0.5) / 16.0;
+  let V = normalize(-P);
+  let T0 = normalize(select(cross(V, vec3<f32>(0.0, 1.0, 0.0)), cross(V, vec3<f32>(1.0, 0.0, 0.0)), abs(V.x) < 0.9));
+  let T1 = normalize(cross(V, T0));
+  let reach = radius + thickness;
+  let depth = -P.z;
+  var open = 0.0;
+  var mass = 0.0;
+  var held = vec2<i32>(-1, -1);
+  var tile = vec4<u32>(0u);
+  for (var i = 0; i < 2; i++) {
+    let phi = (f32(i) + turn) * 1.57079632679;
+    let S = normalize(T0 * cos(phi) + T1 * sin(phi));
+    let B = normalize(cross(S, V));
+    let flat = N - B * dot(N, B);
+    let len = sqrt(max(dot(flat, flat), 1e-8));
+    let Q = flat / len;
+    let sg = dot(Q, S);
+    let cg = max(dot(Q, V), 1e-5);
+    let total = cg + sg * atan2(sg, cg);
+    var mask = 0u;
+    for (var side = 0; side < 2; side++) {
+      let dir = S * select(-1.0, 1.0, side == 0);
+      let end = P + dir * radius;
+      let ndc = end.xy * proj.xy / max(-end.z, 1e-4) - proj.zw;
+      let goal = (ndc * vec2<f32>(0.5, -0.5) + 0.5) * fullSize - 0.5;
+      let jitter = fract(shift + f32(i) * 0.5 + f32(side) * 0.25);
+      for (var j = 0; j < 12; j++) {
+        if (mask == 0xffffffffu) { break; }
+        let t = (f32(j) + jitter) / 12.0;
+        let at = mix(pixel, goal, t * sqrt(t));
+        if (any(at < vec2<f32>(-0.5)) || any(at > fullSize - 0.5)) { continue; }
+        let h = clamp(vec2<i32>(floor((at + 0.5) * 0.5)), vec2<i32>(0), halfSize - 1);
+        if (all(h == home)) { continue; }
+        let cell = h >> vec2<u32>(2u);
+        if (any(cell != held)) { tile = textureLoad(tiles, cell, 0); held = cell; }
+        let z = vbaoTileDepthDecode(tile, u32((h.x & 3) + 4 * (h.y & 3)));
+        if (z < 0.0) { continue; }
+        let X = vbaoPackedView(vbaoPackedFullPixel(h, fullSize), z, fullSize, proj);
+        let D = X - P;
+        let d2 = dot(D, D);
+        if (d2 <= 1e-8 || d2 > reach * reach || dot(D, dir) <= 0.0 || dot(D, N) < 0.001 * depth) { continue; }
+        let dist = sqrt(d2);
+        let back = X + normalize(X) * min(thickness, dist * 0.95) - P;
+        let a = fastArea(D / dist, V, S, sg, cg, total);
+        let b = fastArea(normalize(back), V, S, sg, cg, total);
+        let u0 = min(a, b);
+        let u1 = max(a, b);
+        let wide = (u1 - u0) * 32.0;
+        if (wide >= 1.0) {
+          let k0 = u32(clamp(ceil(u0 * 32.0 - 0.5), 0.0, 32.0));
+          let k1 = u32(clamp(floor(u1 * 32.0 - 0.5) + 1.0, 0.0, 32.0));
+          if (k1 > k0) { mask |= (0xffffffffu >> (32u - (k1 - k0))) << k0; }
+        } else if (wide > 1e-5 && fract(jitter + f32(j) * 0.618034) < wide) {
+          mask |= 1u << u32(clamp(floor((u0 + u1) * 16.0), 0.0, 31.0));
+        }
+      }
+    }
+    open += (1.0 - f32(countOneBits(mask)) / 32.0) * len * total;
+    mass += len * total;
+  }
+  return open / max(mass, 1e-4);
+}`,
+  [fastArea, vbaoTileDepthDecodeFn, vbaoPackedViewFn, vbaoPackedFullPixelFn] as never,
+)
+
+/** Full-res blend of the 4x4 rotations around one pixel, held to its own plane. */
+export const vbaoPackedResolveFn = wgslFn(
+  `
+fn vbaoPackedResolve(depthTiles: texture_2d<u32>, aoTiles: texture_2d<u32>, pixel: vec2<f32>, P: vec3<f32>, N: vec3<f32>, fullSize: vec2<f32>, proj: vec4<f32>) -> f32 {
+  let halfSize = vec2<i32>(ceil(fullSize * 0.5));
+  let center = (pixel + 0.5) * 0.5 - 0.5;
+  let first = vec2<i32>(ceil(center - 2.5));
+  let depth = -P.z;
+  var sum = 0.0;
+  var mass = 0.0;
+  var looseSum = 0.0;
+  var looseMass = 1e-9;
+  var held = vec2<i32>(-1, -1);
+  var depths = vec4<u32>(0u);
+  var values = vec4<u32>(0u);
+  for (var block = 0; block < 4; block++) {
+    let corner = ((first >> vec2<u32>(2u)) + vec2<i32>(block & 1, block >> 1u)) * 4;
+    let lo = max(max(corner, first), vec2<i32>(0));
+    let hi = min(min(corner + 3, first + 4), halfSize - 1);
+    if (any(lo > hi)) { continue; }
+    depths = textureLoad(depthTiles, corner >> vec2<u32>(2u), 0);
+    values = textureLoad(aoTiles, corner >> vec2<u32>(2u), 0);
+    for (var y = lo.y; y <= hi.y; y++) {
+      for (var x = lo.x; x <= hi.x; x++) {
+        let h = vec2<i32>(x, y);
+        let i = u32((x & 3) + 4 * (y & 3));
+        let tent = min(vec2<f32>(1.0), 2.5 - abs(vec2<f32>(h) - center));
+        let z = vbaoTileDepthDecode(depths, i);
+        if (z < 0.0 || tent.x <= 0.0 || tent.y <= 0.0) { continue; }
+        let ao = f32((values[i >> 2u] >> (8u * (i & 3u))) & 255u) / 255.0;
+        let D = vbaoPackedView(vbaoPackedFullPixel(h, fullSize), z, fullSize, proj) - P;
+        let near = dot(D, D) / (depth * depth);
+        let off = dot(D, N) / depth;
+        let area = tent.x * tent.y;
+        let loose = area * exp(-2000.0 * near);
+        looseSum += loose * ao;
+        looseMass += loose;
+        let tight = select(0.0, area * exp(-20000.0 * off * off), near < 0.02);
+        sum += tight * ao;
+        mass += tight;
+      }
+    }
+  }
+  if (mass > 0.02) { return sum / mass; }
+  return (sum + looseSum * 0.02) / (mass + looseMass * 0.02);
+}`,
+  [vbaoTileDepthDecodeFn, vbaoPackedViewFn, vbaoPackedFullPixelFn] as never,
+)

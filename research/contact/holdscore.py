@@ -52,6 +52,8 @@ stats = {
     "center_by_radius": {},
 }
 for method in [
+    "packed",
+    "packedLinear",
     "shipped",
     "shippedLinear",
     "vbao",

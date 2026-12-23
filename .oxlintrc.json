@@ -48,6 +48,7 @@
         "packages/horizon-ao/src/vbaoUtils.ts",
         "packages/horizon-ao/**/__tests__/**",
         "packages/horizon-ao/src/VBAONode.ts",
+        "packages/horizon-ao/src/VBAOPackedNode.ts",
         "packages/horizon-ao/src/VBAOResolvePolishNode.ts",
         "packages/horizon-ao/src/VBAOResolveNode.ts",
         "packages/horizon-ao/src/VBAOVelocityTemporalNode.ts",

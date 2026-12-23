@@ -17,6 +17,8 @@ with sync_playwright() as pw:
     results = {"commit": commit}
     variants = (
         "shipped",
+        "packed",
+        "packedLinear",
         "coreRes",
         "coreResPlane",
         "coreResSnap",
