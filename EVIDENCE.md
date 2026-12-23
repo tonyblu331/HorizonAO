@@ -4367,3 +4367,17 @@ Per P3-B ablation evidence: cosine-weighted resolve reduces primary RMSE from 0.
 | (c) Raw-pass overhead ≤ 6% | **PENDING** | Requires WebGPU device + GPU timing |
 
 GPU gates deferred to `sdd-verify` phase. REJECT triggers: visual regression, tilted-normal worsening, >6% raw-pass overhead.
+
+---
+
+## 2026-12-23 — Packed half-res prototype (ADR-017)
+
+`VBAOPackedNode` against the shipped default, both through WebGPU and scored against ray-traced AO on eight scenes. Method and command in `research/packed-ao/README.md`.
+
+| Mode | Overall | Thin objects | Depth edges | Flicker | Memory at 1080p |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| default | 0.1715 | 0.2357 | 0.2296 | 0.0548 | 6.22 MB |
+| default + projected-area kernel | 0.1542 | 0.1631 | 0.1978 | 0.0556 | 6.22 MB |
+| packed | 0.1106 | 0.1376 | 0.1730 | 0.0156 | 5.18 MB |
+
+Run on a software GPU (SwiftShader), so there is no valid timing yet. GPU timing and pinned-camera captures are **PENDING**.

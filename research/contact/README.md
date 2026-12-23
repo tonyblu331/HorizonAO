@@ -188,8 +188,8 @@ to .1791), so it is not worth pursuing as written.
 
 ## Packed prototype
 
-`VBAOPackedNode` comes from the `packed-half-res-ao` branch (b17375c). It is here
-so one timing run covers every candidate. The package does not export it.
+`VBAOPackedNode` is an opt-in prototype (ADR-017). It is in this lab so one timing
+run covers every candidate.
 
 | Method | RMSE ↓ | Slats and post ↓ | Reprojected error change ↓ |
 | --- | ---: | ---: | ---: |

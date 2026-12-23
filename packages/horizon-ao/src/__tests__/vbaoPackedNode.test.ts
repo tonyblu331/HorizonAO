@@ -2,8 +2,12 @@ import { OrthographicCamera, PerspectiveCamera } from 'three/webgpu'
 import { float } from 'three/tsl'
 import { describe, expect, it } from 'vitest'
 
-import { VBAONode } from '../VBAONode'
-import { VBAOPackedNode, estimateVbaoDefaultBytes, estimateVbaoPackedBytes } from '../VBAOPackedNode'
+import {
+  VBAONode,
+  VBAOPackedNode,
+  estimateVbaoDefaultBytes,
+  estimateVbaoPackedBytes,
+} from '../index'
 import nodeSource from '../VBAOPackedNode.ts?raw'
 
 const inputs = [float(1) as never, float(1) as never] as const
