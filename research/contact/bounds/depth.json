@@ -1,0 +1,10 @@
+{
+  "decisions": 2097152,
+  "disoccluded": 49338,
+  "false_front_certificates": 0,
+  "blocked": 0.1748199462890625,
+  "clear": 0.2598724365234375,
+  "offscreen_unresolved": 0.34160614013671875,
+  "missed_hidden": 0.02748727798461914,
+  "front_clear_but_hidden_hit": 0.002368927001953125
+}

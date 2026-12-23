@@ -1,0 +1,16 @@
+{
+  "packets": 24576,
+  "triangles": 26,
+  "decisions": 393216,
+  "changes": 14558,
+  "new_clear": 7169,
+  "parent_resolved": 0.721435546875,
+  "fully_resolved": 0.7759602864583334,
+  "joint_full": 19,
+  "certified_lanes": 0.892730712890625,
+  "actual_lane_triangle_tests": 66924,
+  "naive_lane_triangle_tests": 10223616,
+  "fallback_tests_per_packet": 2.72314453125,
+  "guarded_lanes": 21,
+  "mismatches": 0
+}
