@@ -13,7 +13,7 @@ unofficial N8AO WebGPU port, which declares an older Three.js peer.
 ```sh
 npm install --legacy-peer-deps
 git clone https://github.com/nilo-technologies/cortao.js.git nilo
-git -C nilo checkout --detach a23c0b0c580201f82627fbb8e5789a1e5a6fe40d
+git -C nilo checkout --detach c770cf3a6232e47335b3dcebdfe430786a79b10c
 python -m pip install -r requirements.txt
 bash rerun.sh
 ```
@@ -47,7 +47,9 @@ holes, discretization and limited visibility. It is neither an error floor
 nor a decomposition of the estimator error.
 
 Full-resolution WebGPU, no history, linear half-float readback. Nilo
-CORTAO uses 16 samples, depth-derived normals and its spatial filter.
+CORTAO 0.6.0 uses 16 samples, depth-derived normals and its own filter, with
+`temporal` off. Sections of this file other than the two holdout tables were
+measured with 0.4.0 (a23c0b0).
 The unofficial n8ao-webgpu port uses its own matching camera pass, 16
 samples and two denoise iterations. The demo spiral uses 16 samples,
 bias 0.0201 and intensity 1.25. Three GTAO uses 16 samples and scale 1.
@@ -143,7 +145,7 @@ Use these scores for raw linear accessibility under these settings only.
 | Projected 4 × 8, snapped, .30, unfiltered | .0925 | .1300 | .0555 |
 | Projected 4 × 8, snapped, .30, filtered | .0834 | .1170 | .0231 |
 | Projected 2 × 4, snapped, .30, filtered | .1335 | .2158 | .0336 |
-| CORTAO Nilo | .1474 | .1892 | .0384 |
+| CORTAO Nilo 0.6.0 | .1511 | .2077 | .0332 |
 | n8ao WebGPU | .1938 | .3870 | .0148 |
 | Spiral SSAO | .2389 | .4739 | .0155 |
 | CPU regional fixed 32 | .0241 | .0327 | .0159 |
