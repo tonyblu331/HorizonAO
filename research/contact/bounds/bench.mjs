@@ -1,6 +1,5 @@
 // Run from research/contact. Reuse pinned comparison graph with lab-only transforms.
 import fs from 'node:fs'
-import path from 'node:path'
 const source = fs.readFileSync('bundle.mjs','utf8')
 const patch = (s,a,b) => {
   if(s.split(a).length!==2) throw Error('Unexpected anchor '+a)
