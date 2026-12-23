@@ -104,11 +104,79 @@ struct Work {
   double cull = 0, cast = 0, rows = 0, writes = 0;
 };
 
+// ---- outline casting: one union shadow per moving object ----
+
+// Triangles per mover, in movingScene order: 160 blades, 1 tube, 3 blocks.
+static std::vector<int> movers() {
+  std::vector<int> part(160, 8);
+  part.push_back(320);
+  part.insert(part.end(), 3, 12);
+  return part;
+}
+
+struct Mesh {
+  int first, count;                     // triangles
+  std::vector<int> corner;              // welded vertex id of each triangle corner
+  std::vector<int> source;              // corner to read each welded vertex from
+  struct Edge {
+    int a, b;
+    std::vector<std::pair<int, int>> use;  // triangle, +1 if it runs a -> b
+  };
+  std::vector<Edge> edges;
+};
+
+static V vertex(const std::vector<Tri>& t, int first, int corner) {
+  const Tri& k = t[first + corner / 3];
+  return corner % 3 == 0 ? k.a : corner % 3 == 1 ? k.b : k.c;
+}
+
+static std::vector<Mesh> weld() {
+  std::vector<Tri> t;
+  movingScene(t, 1.7f);
+  std::vector<Mesh> out;
+  int first = 0;
+  for (int count : movers()) {
+    Mesh m;
+    m.first = first, m.count = count;
+    for (int c = 0; c < count * 3; c++) {
+      V p = vertex(t, first, c);
+      int id = -1;
+      for (size_t i = 0; i < m.source.size(); i++) {
+        V d = vertex(t, first, m.source[i]) - p;
+        if (dot(d, d) < 1e-10f) {
+          id = (int)i;
+          break;
+        }
+      }
+      if (id < 0) id = (int)m.source.size(), m.source.push_back(c);
+      m.corner.push_back(id);
+    }
+    for (int i = 0; i < count; i++)
+      for (int e = 0; e < 3; e++) {
+        int a = m.corner[i * 3 + e], b = m.corner[i * 3 + (e + 1) % 3], sign = 1;
+        if (a == b) continue;
+        if (a > b) std::swap(a, b), sign = -1;
+        size_t j = 0;
+        while (j < m.edges.size() && (m.edges[j].a != a || m.edges[j].b != b)) j++;
+        if (j == m.edges.size()) m.edges.push_back({a, b, {}});
+        m.edges[j].use.push_back({i, sign});
+      }
+    out.push_back(std::move(m));
+    first += count;
+  }
+  return out;
+}
+
+struct Ev {
+  float x;
+  int16_t weight, fresh;
+};
+
 static double now() {
   return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now().time_since_epoch()).count();
 }
 
-static void experiment(float texel, float speed, const int frames) {
+static void experiment(float texel, float speed, const int frames, bool outline) {
   size_t texels;
   std::vector<Face> fs = faces(texel, texels);
   std::vector<Tri> fixed = staticScene(), moving, previous;
@@ -125,7 +193,12 @@ static void experiment(float texel, float speed, const int frames) {
   };
 
   std::vector<uint32_t> fixedMask(texels), pushed(texels);  // pushed: covered by any mover
-  std::vector<uint16_t> count(texels * RAYS);
+  std::vector<uint16_t> count(outline ? 0 : texels * RAYS);
+  std::vector<uint8_t> small(outline ? texels * RAYS : 0);  // movers covering, at most 164
+  const std::vector<Mesh> meshes = weld();
+  int tallest = 0;
+  for (const Face& f : fs) tallest = std::max(tallest, f.h);
+  std::vector<std::vector<Ev>> rows(tallest);
   uint32_t dummy = 0;
   for (const Face& f : fs)
     for (int y = 0; y < f.h; y++)
@@ -189,9 +262,114 @@ static void experiment(float texel, float speed, const int frames) {
     }
   };
 
-  std::vector<int> part(160, 8);
-  part.push_back(320);
-  part.insert(part.end(), 3, 12);
+  auto updateOutline = [&](const std::vector<Tri>& olds, const std::vector<Tri>& news) {
+    std::vector<V> cast;
+    std::vector<P2> flat;
+    std::vector<float> height;
+    std::vector<int8_t> facing;
+    for (const Mesh& m : meshes) {
+      const bool had = !olds.empty();
+      if (had && !memcmp(&olds[m.first], &news[m.first], sizeof(Tri) * m.count)) continue;
+      V lo{1e30f, 1e30f, 1e30f}, hi{-1e30f, -1e30f, -1e30f};
+      for (const std::vector<Tri>* s : {had ? &olds : &news, &news})
+        for (int c = 0; c < m.count * 3; c++) lo = vmin(lo, vertex(*s, m.first, c)), hi = vmax(hi, vertex(*s, m.first, c));
+      for (const Face& f : fs) {
+        work.cull++;
+        if (lo.x > f.hi.x || hi.x < f.lo.x || lo.y > f.hi.y || hi.y < f.lo.y || lo.z > f.hi.z || hi.z < f.lo.z) continue;
+        V mid = (lo + hi) * .5f, half = (hi - lo) * .5f;
+        float reach = std::fabs(f.n.x) * half.x + std::fabs(f.n.y) * half.y + std::fabs(f.n.z) * half.z;
+        float above = dot(mid - f.o, f.n);
+        if (above + reach <= 0 || above - reach >= 1) continue;
+        for (int k = 0; k < RAYS; k++) {
+          V d = ray(f, k);
+          float dn = dot(d, f.n), inv = 1 / f.size;
+          auto project = [&](V p, float h) {
+            V q = p - d * (h / dn) - f.o;
+            return P2{dot(q, f.u) * inv - .5f, dot(q, f.v) * inv - .5f};
+          };
+          // Skip a direction whose shadow of the object's box misses the face.
+          float x0 = 1e30f, x1 = -1e30f, y0 = 1e30f, y1 = -1e30f;
+          for (int c = 0; c < 8; c++) {
+            V p{c & 1 ? hi.x : lo.x, c & 2 ? hi.y : lo.y, c & 4 ? hi.z : lo.z};
+            P2 q = project(p, dot(p - f.o, f.n));
+            x0 = std::min(x0, q.x), x1 = std::max(x1, q.x), y0 = std::min(y0, q.y), y1 = std::max(y1, q.y);
+          }
+          if (x1 < 0 || y1 < 0 || x0 > f.w - 1 || y0 > f.h - 1) continue;
+
+          int from = f.h, to = -1;
+          auto edge = [&](P2 s, P2 e, int weight, int fresh) {
+            if (s.y == e.y) return;
+            float a = std::min(s.y, e.y), b = std::max(s.y, e.y);
+            int first = std::max(0, (int)std::ceil(std::max(a, -1.f)));
+            int last = std::min(f.h - 1, (int)std::ceil(std::min(b, (float)f.h)) - 1);
+            for (int y = first; y <= last; y++) {
+              float x = s.x + (e.x - s.x) * (y - s.y) / (e.y - s.y);
+              rows[y].push_back({x, (int16_t)(s.y < e.y ? weight : -weight), (int16_t)fresh});
+              from = std::min(from, y), to = std::max(to, y);
+              work.rows++;
+            }
+          };
+          for (int fresh = had ? 0 : 1; fresh < 2; fresh++) {
+            const std::vector<Tri>& s = fresh ? news : olds;
+            cast.resize(m.source.size()), height.resize(m.source.size()), flat.resize(m.source.size());
+            bool inside = true;
+            for (size_t i = 0; i < m.source.size(); i++) {
+              cast[i] = vertex(s, m.first, m.source[i]);
+              height[i] = dot(cast[i] - f.o, f.n);
+              inside &= height[i] >= 1e-5f * dn && height[i] <= dn;
+            }
+            if (inside) {
+              // Whole object in reach: cast the silhouette only.
+              for (size_t i = 0; i < m.source.size(); i++) flat[i] = project(cast[i], height[i]);
+              facing.resize(m.count);
+              for (int i = 0; i < m.count; i++) {
+                V a = cast[m.corner[i * 3]], b = cast[m.corner[i * 3 + 1]], c = cast[m.corner[i * 3 + 2]];
+                float side = dot(cross(b - a, c - a), d);
+                facing[i] = side > 0 ? 1 : side < 0 ? -1 : 0;
+              }
+              for (const Mesh::Edge& e : m.edges) {
+                int weight = 0;
+                for (auto& u : e.use) weight += u.second * facing[u.first];
+                if (weight) edge(flat[e.a], flat[e.b], weight, fresh), work.cast++;
+              }
+            } else {
+              // Partly out of reach: clip each triangle and union the pieces.
+              for (int i = 0; i < m.count; i++) {
+                P2 p[8];
+                int n = shadow(f, s[m.first + i], d, dn, p);
+                float area = 0;
+                for (int j = 0; j < n; j++) area += p[j].x * p[(j + 1) % n].y - p[(j + 1) % n].x * p[j].y;
+                if (area == 0) continue;
+                for (int j = 0; j < n; j++) edge(p[j], p[(j + 1) % n], area > 0 ? 1 : -1, fresh), work.cast++;
+              }
+            }
+          }
+          for (int y = from; y <= to; y++) {
+            std::vector<Ev>& ev = rows[y];
+            std::sort(ev.begin(), ev.end(), [](const Ev& a, const Ev& b) { return a.x < b.x; });
+            int was = 0, is = 0;
+            for (size_t i = 0; i + 1 < ev.size(); i++) {
+              (ev[i].fresh ? is : was) += ev[i].weight;
+              if ((is != 0) == (was != 0)) continue;
+              int l = std::max(0, (int)std::ceil(std::max(ev[i].x, -1.f)));
+              int r = std::min(f.w - 1, (int)std::ceil(std::min(ev[i + 1].x, (float)f.w)) - 1);
+              for (int x = l; x <= r; x++) {
+                size_t t = f.first + (size_t)y * f.w + x;
+                uint8_t& c = small[t * RAYS + k];
+                c += is != 0 ? 1 : -1;
+                if (c) pushed[t] |= 1u << k;
+                else pushed[t] &= ~(1u << k);
+                work.writes++;
+              }
+            }
+            ev.clear();
+          }
+        }
+      }
+    }
+  };
+
+  const std::vector<int> part = movers();
   std::vector<uint32_t> truth(texels), before(texels);
   std::vector<V> lo0, hi0;
   double changed = 0, wrong = 0, rays = 0, pushMs = 0, fullMs = 0, flagMs = 0;
@@ -200,7 +378,8 @@ static void experiment(float texel, float speed, const int frames) {
     movingScene(moving, .05f * fr * speed);
     double t0 = now();
     work = {};
-    update(previous, moving);
+    if (outline) updateOutline(previous, moving);
+    else update(previous, moving);
     double t1 = now();
 
     // Pull 1: re-trace every statically clear ray against the movers.
@@ -283,15 +462,18 @@ static void experiment(float texel, float speed, const int frames) {
     lo0 = lo, hi0 = hi;
   }
   double c = changed ? changed : 1;
-  printf("| %.4f | %.2f | %zu | %.3f%% | %.1f | %.1f | %.1f | %.0f | %.0f | %.0f | %.4f%% |\n", texel, speed, texels,
-         100 * changed / rays, total.cast / c, total.rows / c, total.writes / c, pushMs / frames, fullMs / frames,
-         flagMs / frames, 100 * wrong / rays);
+  printf("| %s | %.4f | %.2f | %.1f | %.1f | %.1f | %.0f | %.0f | %.4f%% |\n", outline ? "outline" : "triangle", texel, speed,
+         total.cast / c, total.rows / c, total.writes / c, pushMs / frames, fullMs / frames, 100 * wrong / rays);
   fflush(stdout);
 }
 
 int main() {
-  printf("| Texel | Speed | Texels | Rays that change | Shadow casts per change | Rows per change | Writes per change | Push ms | Re-trace all ms | Re-trace flagged ms | Push wrong |\n");
-  printf("| ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |\n");
+  int welded = 0, all = 0;
+  for (const Mesh& m : weld()) welded += (int)m.edges.size(), all += m.count * 3;
+  printf("%d triangle edges, %d after welding\n\n", all, welded);
+  printf("| Casting | Texel | Speed | Casts per change | Rows per change | Writes per change | Push ms | Re-trace all ms | Push wrong |\n");
+  printf("| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |\n");
   for (float speed : {1.f, .25f})
-    for (float texel : {.05f, .025f, .0125f}) experiment(texel, speed, 8);
+    for (float texel : {.05f, .025f, .0125f})
+      for (bool outline : {false, true}) experiment(texel, speed, 8, outline);
 }

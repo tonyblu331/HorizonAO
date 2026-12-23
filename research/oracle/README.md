@@ -34,6 +34,23 @@ Speed 1. Push cost is mostly setup per triangle, face and direction, so it barel
 grows with resolution. The counters take 64 bytes per texel. The likely stronger
 competitor, redrawing 32 directional depth maps on a GPU, has not been measured.
 
+### Outline casting
+
+The same program also casts each mover's silhouette edges and fills one union
+shadow per object. Both versions matched re-tracing on every ray. Times from one
+run, speed 1:
+
+| Texel | Triangle push ms | Outline push ms | Re-trace all ms | Writes per changed ray |
+| ---: | ---: | ---: | ---: | --- |
+| 0.05 | 85 | 25 | 44 | 4.8 to 1.9 |
+| 0.025 | 71 | 32 | 147 | 4.7 to 1.8 |
+| 0.0125 | 94 | 56 | 622 | 4.7 to 1.9 |
+
+Edges cast per changed ray (400, 100, 26) did not fall below triangle casts.
+Welding removes only 23% of edges here, because the blades are loose quads.
+Counters drop from 64 to 32 bytes per texel. Timings moved by up to 50% between
+runs on this machine, so compare within a run.
+
 # Certificate lifetime oracle (stopped, no result)
 
 Can visibility certificates with expiry times make ambient occlusion work grow
