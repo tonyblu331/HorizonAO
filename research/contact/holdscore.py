@@ -52,8 +52,12 @@ stats = {
     "center_by_radius": {},
 }
 for method in [
+    "shipped",
+    "shippedLinear",
     "vbao",
     "core",
+    "coreTwelve",
+    "coreStable",
     "coreLite",
     "regional",
     "rotated",

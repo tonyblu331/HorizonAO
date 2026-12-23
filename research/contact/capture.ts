@@ -50,7 +50,7 @@ globalThis.capture = async (
   let depth = p.getTextureNode('depth'),
     normal = p.getTextureNode('normal')
   if (timing) {
-    if (variant !== 'vbao' && !Object.hasOwn(shapes, variant))
+    if (!['vbao', 'shipped'].includes(variant) && !Object.hasOwn(shapes, variant))
       throw Error('Unsupported timing variant')
     const prime = new T.RenderPipeline(renderer, vec4(normal.rgb, 1))
     prime.render()
@@ -66,6 +66,13 @@ globalThis.capture = async (
     node.radius.value = radius
     node.resolutionScale = 1
     node.temporalBlend.value = 1
+  } else if (variant.startsWith('shipped')) {
+    // The public defaults as a user gets them. Only radius is matched to the
+    // reference. shippedLinear drops the 1.8 contrast to compare raw accessibility.
+    node = new VBAONode(depth, normal, cam, {
+      radius,
+      ...(variant === 'shippedLinear' ? { advanced: { contrast: 1 } } : {}),
+    })
   } else if (variant === 'gtao') {
     node = ao(depth, normal, cam)
     node.radius.value = radius

@@ -11,5 +11,5 @@ mkdir -p out/hold
   python ../../regional.py
 )
 node bundle.mjs
-HOLDOUT=1 python run.py core coreLite vbao cortao n8ao ssao baseThickPlane baseSnapThickPlane areaFastSnapThick
+HOLDOUT=1 python run.py shipped shippedLinear core coreLite coreTwelve coreStable vbao cortao n8ao ssao baseThickPlane baseSnapThickPlane areaFastSnapThick
 python holdview.py
