@@ -11,13 +11,11 @@ import {
   COSINE_WEIGHTS,
   COSINE_WEIGHT_TOTAL,
   evaluateAblatedEstimate,
-  checkRegressionGuard,
   selectWinner,
   computeStage2Gate,
   createKernelAblationReport,
   formatKernelAblationReportMarkdown,
   appendKernelAblationEvidence,
-  ABLATION_MATRIX,
   KERNEL_ABLATION_GENERATED_AT,
   type AblationCellResult,
   type AblationCell,
@@ -103,7 +101,6 @@ describe('T2-B — codecClip foldToHorizon: u is monotonically non-decreasing wi
     }
 
     const uValues = alphas.map((alpha) => {
-      const sampleDir: [number, number, number] = [1, 0, 0]
       const dx = Math.cos(alpha) // sampleDir component
       const dz = Math.sin(alpha) // V component
       const len = Math.hypot(dx, dz)
@@ -284,7 +281,7 @@ describe('T4-B — probeFrame Nproj differs from V (diagnostic elevation basis s
 // ─── T5-A: Selection rule unit test with synthetic deltas ─────────────────────
 
 describe('T5-A — selectWinner: synthetic cell deltas', () => {
-  function makeCell(label: string, realizable: boolean, primaryRMSE: number, nonPrimaryDelta: number, baselineRMSE: number): AblationCellResult {
+  function makeCell(label: string, realizable: boolean, primaryRMSE: number, nonPrimaryDelta: number): AblationCellResult {
     const baseNonPrimaryDelta = 0.02
     return {
       cell: {
@@ -306,26 +303,26 @@ describe('T5-A — selectWinner: synthetic cell deltas', () => {
     }
   }
 
-  const baseline = makeCell('baseline', true, 0.15, 0.02, 0.15)
+  const baseline = makeCell('baseline', true, 0.15, 0.02)
   // Baseline cell has no regressionGuardPass field — simulate this:
   const baselineNoGuard: AblationCellResult = { ...baseline, regressionGuardPass: undefined }
 
   it('winner = realizable cell with min primaryRMSE that passes guard and improves ≥0.02', () => {
-    const goodCell = makeCell('good', true, 0.08, 0.01, 0.15)
+    const goodCell = makeCell('good', true, 0.08, 0.01)
     const { winner } = selectWinner([goodCell, baselineNoGuard], baselineNoGuard)
     expect(winner).not.toBeNull()
     expect(winner!.cell.label).toBe('good')
   })
 
   it('cell violating regression guard (nonPrimaryDelta > baseline+0.03) is disqualified', () => {
-    const badCell = makeCell('bad', true, 0.05, 0.10, 0.15)
+    const badCell = makeCell('bad', true, 0.05, 0.10)
     // nonPrimaryDelta=0.10 vs baseline 0.02 → growth=0.08 > 0.03 → guard fails
     const { winner } = selectWinner([badCell, baselineNoGuard], baselineNoGuard)
     expect(winner?.cell.label).not.toBe('bad')
   })
 
   it('no realizable cell improves by ≥0.02 → winner=null, verdict=no-realizable-winner', () => {
-    const tooCloseCell = makeCell('tooClose', true, 0.14, 0.02, 0.15)
+    const tooCloseCell = makeCell('tooClose', true, 0.14, 0.02)
     const { winner, verdict } = selectWinner([tooCloseCell, baselineNoGuard], baselineNoGuard)
     expect(winner).toBeNull()
     expect(verdict).toBe('no-realizable-winner')

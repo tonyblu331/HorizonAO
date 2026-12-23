@@ -45,7 +45,6 @@ import {
   max,
   min,
   mix,
-  normalize,
   reference,
   texture,
   textureSize,

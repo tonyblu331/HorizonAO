@@ -65,7 +65,7 @@ Three.js has `GTAONode`, a radiometrically correct 2016-class HBAO implementatio
 - pnpm workspaces
 - tsdown for the core package
 - Vitest and Playwright
-- TypeScript stable plus `@typescript/native-preview` for TS7 checks
+- [`tsrs`](https://github.com/oxc-project/tsrs) type checking, Oxlint and Oxfmt
 
 ## Repository Layout
 
@@ -112,7 +112,6 @@ No pass ships without committed screenshots and timings in `EVIDENCE.md`. See `o
 pnpm test
 pnpm test:e2e
 pnpm typecheck
-pnpm typecheck:tsgo
 pnpm lint
 ```
 

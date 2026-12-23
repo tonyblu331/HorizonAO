@@ -2,7 +2,6 @@ import { SECTOR_COUNT } from '../src/vbaoConstants'
 import {
   add3,
   dot3,
-  length3,
   normalize3,
   scale3,
   sub3,

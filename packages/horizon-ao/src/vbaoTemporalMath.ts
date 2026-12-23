@@ -125,7 +125,7 @@ export function clampToAABB(
  * Multiplies two 4×4 column-major matrices: result = a * b.
  */
 function multiplyMat4(a: readonly number[], b: readonly number[]): number[] {
-  const out = new Array<number>(16).fill(0)
+  const out = Array.from<number>({ length: 16 }).fill(0)
   for (let col = 0; col < 4; col++) {
     for (let row = 0; row < 4; row++) {
       let sum = 0
