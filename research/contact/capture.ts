@@ -8,6 +8,7 @@ import { ao } from 'three/addons/tsl/display/GTAONode.js'
 import { N8AONode, createN8AOScenePass } from 'n8ao-webgpu'
 import { CortaoNode } from './nilo/src/webgpu/CortaoNode'
 import { VBAONode } from '../../packages/horizon-ao/src/VBAONode'
+import { VBAOPackedNode } from '../../packages/horizon-ao/src/VBAOPackedNode'
 import { createSsaoScalar } from '../../apps/demo/src/scenes/aoPipelines'
 import { fixture, w as width, h as height } from './scene.mjs'
 
@@ -55,7 +56,7 @@ globalThis.capture = async (
   let depth = p.getTextureNode('depth'),
     normal = p.getTextureNode('normal')
   if (timing) {
-    if (!['vbao', 'shipped'].includes(variant) && !Object.hasOwn(shapes, variant))
+    if (!['vbao', 'shipped', 'packed', 'packedLinear'].includes(variant) && !Object.hasOwn(shapes, variant))
       throw Error('Unsupported timing variant')
     const prime = new T.RenderPipeline(renderer, vec4(normal.rgb, 1))
     prime.render()
@@ -77,6 +78,12 @@ globalThis.capture = async (
     node = new VBAONode(depth, normal, cam, {
       radius,
       ...(variant === 'shippedLinear' ? { advanced: { contrast: 1 } } : {}),
+    })
+  } else if (variant.startsWith('packed')) {
+    // Prototype from the packed-half-res-ao branch. packedLinear drops the 1.8 contrast.
+    node = new VBAOPackedNode(depth, normal, cam, {
+      radius,
+      ...(variant === 'packedLinear' ? { advanced: { contrast: 1 } } : {}),
     })
   } else if (variant === 'gtao') {
     node = ao(depth, normal, cam)

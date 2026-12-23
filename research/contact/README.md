@@ -186,6 +186,22 @@ All four beat the shipped default on the three errors. Without the plane filter,
 texel center. That raised thin-geometry error for every shape (4 × 8 `Res`: .1267
 to .1791), so it is not worth pursuing as written.
 
+## Packed prototype
+
+`VBAOPackedNode` comes from the `packed-half-res-ao` branch (b17375c). It is here
+so one timing run covers every candidate. The package does not export it.
+
+| Method | RMSE ↓ | Slats and post ↓ | Reprojected error change ↓ |
+| --- | ---: | ---: | ---: |
+| Shipped default | .1250 | .1586 | .0627 |
+| Packed, contrast 1.8 | .0985 | .1757 | .0244 |
+| Packed, contrast 1 | .0841 | .1645 | .0207 |
+| Projected 4 × 8 `ResPlane` | .0903 | .1254 | .0471 |
+
+Packed is worse than the shipped default on thin geometry here, so `decide.py`
+rejects it. It passes on the eight random scenes of its own branch. `decide.py`
+still prints its GPU time, so the designs can be compared on cost.
+
 ## Deciding
 
 After `holdout.sh`, run on a physical GPU:

@@ -9,7 +9,7 @@ captures still need review before a preset changes.
 import json, pathlib
 
 BUDGET_MS = 1.0
-CANDIDATES = ("core", "coreTwelve", "coreStable", "coreLite") + tuple(
+CANDIDATES = ("packed", "packedLinear", "core", "coreTwelve", "coreStable", "coreLite") + tuple(
     name + suffix
     for name in ("core", "coreTwelve", "coreStable")
     for suffix in ("Res", "ResPlane", "ResSnap", "ResSnapPlane")
@@ -31,4 +31,6 @@ for k in CANDIDATES:
         verdict = f"REJECT: p95 {p95:.2f} ms is over {BUDGET_MS} ms"
     else:
         verdict = f"PASS: p95 {p95:.2f} ms, review captures next"
-    print(f"{k:24s} {verdict}")
+    # Show the time of quality rejects too, so designs can be compared on cost.
+    cost = f"  [p95 {p95:.2f} ms]" if p95 is not None and worse else ""
+    print(f"{k:24s} {verdict}{cost}")
