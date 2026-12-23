@@ -12,8 +12,7 @@
     "dev": "vite --host 127.0.0.1",
     "test": "vitest run --passWithNoTests --exclude e2e/**",
     "test:e2e": "playwright test",
-    "typecheck": "tsc --noEmit",
-    "typecheck:tsgo": "tsgo --noEmit"
+    "typecheck": "tsrs --noEmit"
   },
   "dependencies": {
     "@horizonao/core": "workspace:*",
@@ -27,15 +26,12 @@
     "threejs-debug-view": "0.2.15"
   },
   "devDependencies": {
-    "@babel/core": "7.29.0",
     "@playwright/test": "1.60.0",
-    "@rolldown/plugin-babel": "0.2.3",
-    "@types/babel__core": "7.20.5",
     "@types/react": "19.2.14",
     "@types/react-dom": "19.2.3",
     "@types/three": "0.184.1",
-    "@vitejs/plugin-react": "6.0.2",
-    "babel-plugin-react-compiler": "1.0.0",
-    "vite": "8.0.13"
+    "@vitejs/plugin-react": "6.4.0",
+    "oxc-transform-react": "0.164.0",
+    "vite": "8.4.5"
   }
 }

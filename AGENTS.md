@@ -18,7 +18,8 @@
 - `@horizonao/core` package in `packages/horizon-ao` — exports `VBAONode` and `vbao()`
 - `tsdown` for library packaging
 - Vitest and Playwright for tests
-- TypeScript stable plus `@typescript/native-preview` / `tsgo`
+- `tsrs` (Rust port of TypeScript 7) for type checking and declarations; do not add `typescript`
+- Oxlint and Oxfmt; React Compiler through `@vitejs/plugin-react` `compiler: true` (Rust, experimental)
 
 ## Repository Name
 
@@ -41,7 +42,6 @@ pnpm dev
 pnpm test
 pnpm test:e2e
 pnpm typecheck
-pnpm typecheck:tsgo
 pnpm lint
 ```
 

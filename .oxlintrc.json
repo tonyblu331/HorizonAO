@@ -41,6 +41,12 @@
       "files": [
         "packages/horizon-ao/src/VBAOFullResPolishNode.ts",
         "packages/horizon-ao/src/VBAOHalfResCleanupNode.ts",
+        "packages/horizon-ao/src/VBAOMergedResolveNode.ts",
+        "packages/horizon-ao/src/VBAOReceiverConfidenceNode.ts",
+        "packages/horizon-ao/src/VBAOTemporalAccumulateNode.ts",
+        "packages/horizon-ao/src/vbaoKernelPrimitives.ts",
+        "packages/horizon-ao/src/vbaoUtils.ts",
+        "packages/horizon-ao/**/__tests__/**",
         "packages/horizon-ao/src/VBAONode.ts",
         "packages/horizon-ao/src/VBAOResolvePolishNode.ts",
         "packages/horizon-ao/src/VBAOResolveNode.ts",

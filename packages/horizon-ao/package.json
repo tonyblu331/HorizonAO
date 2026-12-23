@@ -17,14 +17,13 @@
   "scripts": {
     "build": "tsdown",
     "test": "vitest run --root ../.. packages/horizon-ao/src packages/horizon-ao/reference",
-    "typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.reference.json",
-    "typecheck:tsgo": "tsgo --noEmit && tsgo --noEmit -p tsconfig.reference.json"
+    "typecheck": "tsrs --noEmit && tsrs --noEmit -p tsconfig.reference.json"
   },
   "peerDependencies": {
     "three": ">=0.184.0"
   },
   "devDependencies": {
     "@types/three": "0.184.1",
-    "tsdown": "0.22.0"
+    "tsdown": "0.23.11"
   }
 }
