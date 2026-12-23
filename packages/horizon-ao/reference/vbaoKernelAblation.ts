@@ -16,7 +16,6 @@
 
 import {
   buildVFrame,
-  faithfulCosineU,
   countOneBits,
   createRuntimeFaithfulReport,
 } from './vbaoRuntimeFaithfulReference'

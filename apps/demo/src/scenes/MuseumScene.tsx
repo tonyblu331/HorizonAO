@@ -1153,7 +1153,7 @@ function createReferencePipelines(
 
     if (receiverConfidenceScalar !== undefined) {
       stagePipelines = {
-        ...(stagePipelines ?? {}),
+        ...stagePipelines,
         confidence: makeAoPipeline(
           receiverConfidenceScalar,
           VBAO_AO_ONLY_DISPLAY_GAMMA,

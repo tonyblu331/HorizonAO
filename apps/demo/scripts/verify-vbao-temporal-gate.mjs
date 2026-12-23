@@ -111,7 +111,7 @@ async function explicitEvidencePathsAreTrackedAndClean(reports) {
     .filter((filePath) => typeof filePath === 'string' && filePath.length > 0)
     .map(resolveEvidencePath)
 
-  for (const filePath of [...new Set(screenshotPaths)]) {
+  for (const filePath of new Set(screenshotPaths)) {
     if (!(await isTrackedCleanGitInput(filePath))) return false
   }
 

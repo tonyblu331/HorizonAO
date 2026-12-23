@@ -7,7 +7,7 @@ import {
   UnsignedByteType,
   type WebGPURenderer,
 } from 'three/webgpu'
-import { Fn, instanceIndex, storageTexture, texture, textureStore, uint, uvec2, vec4 } from 'three/tsl'
+import { Fn, instanceIndex, storageTexture, textureStore, uint, uvec2, vec4 } from 'three/tsl'
 
 export const VBAO_COMPUTE_CANDIDATE_LABEL = 'sector-confidence-smoke' as const
 export const VBAO_COMPUTE_CANDIDATE_TARGET_FORMAT = 'rgba8unorm' as const

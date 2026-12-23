@@ -18,8 +18,6 @@ import { evaluateVbaoRepresentationEstimate } from '../vbaoGroundTruthDelta'
 import {
   cosineSectorCenterAlpha,
   cosineSectorIndex,
-  computeMae,
-  computeRmse,
   createAngleBitmaskEstimator,
   createCosineBitmaskEstimator,
   createDenseSweepEstimator,

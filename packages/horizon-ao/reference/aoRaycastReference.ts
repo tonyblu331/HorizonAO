@@ -11,7 +11,6 @@ import {
   add3,
   cross3,
   dot3,
-  length3,
   normalize3Up as normalize3,
   scale3,
   sub3,

@@ -3,7 +3,6 @@ import { VBAO_THETA_MIN } from './vbaoThetaConstants'
 import {
   add3,
   dot3,
-  length3,
   normalize3,
   scale3,
   sub3,
