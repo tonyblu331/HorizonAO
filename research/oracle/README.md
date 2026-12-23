@@ -1,4 +1,23 @@
-# Certificate lifetime oracle
+# How much of AO transport is new?
+
+## Change per frame (`innovation.cpp`)
+
+49,152 fixed points on static surfaces, the same 32 rays each, radius 1, 64
+frames of the generated scene below. A ray flips when it goes from blocked to
+clear or back.
+
+| Speed | Rays that flip | Points with any flip | Points whose AO moves 2/32 or more | Rays a mover-box test flags | Flagged rays that flipped |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 | 0.406% | 10.40% | 0.98% | 19.05% | 2.13% |
+| 0.25 | 0.106% | 3.17% | 0.09% | 18.88% | 0.56% |
+| 0 | 0% | 0% | 0% | 18.35% | 0% |
+
+Almost nothing changes. The simple change detector still asks for about 47 times
+more rays than changed, so finding the change is the problem.
+
+Limits: one synthetic scene, points on static geometry only, binary visibility.
+
+# Certificate lifetime oracle (stopped, no result)
 
 Can visibility certificates with expiry times make ambient occlusion work grow
 with what changes, instead of with pixels × rays? This test gives the idea a
