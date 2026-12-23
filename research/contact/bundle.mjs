@@ -70,10 +70,39 @@ await build({
             'return vec4(vbaoAo, vbaoConfidence,',
             'return vec4(vbaoAo, !globalThis.diagnostics ? vbaoConfidence : reuse ? saved : plan.detail ? plan.detail.select(float(1),float(0)) : vbaoConfidence,',
           )
+          // A half-resolution pixel center sits between full-resolution depth
+          // texels. ResSnap moves the receiver to one texel center, here and in
+          // the upsample below.
+          code = replace(
+            code,
+            'const uvNode = uv()',
+            `const uvNode = globalThis.variant.includes('ResSnap')
+              ? uv().sub(vec2(0.5).div(this.sourceResolution))
+              : uv()`,
+          )
           return {
             loader: 'ts',
             contents: "import {schedule} from '" + path.resolve('schedule.ts') + "'\n" + code,
           }
+        })
+        b.onLoad({ filter: /VBAOResolveNode\.ts$/ }, (a) => {
+          let code = fs.readFileSync(a.path, 'utf8')
+          code = replace(
+            code,
+            "const tapAo = rawAo.sample(tapUv).r",
+            `const tapAo = rawAo.sample(tapUv).r
+              const guideUv = globalThis.variant.includes('ResSnap')
+                ? tapUv.sub(vec2(0.25).div(rawSize))
+                : tapUv`,
+          )
+          code = replace(code, 'sampleDepth(tapUv)', 'sampleDepth(guideUv)')
+          code = replace(code, 'sampleNormal(tapUv)', 'sampleNormal(guideUv)')
+          code = replace(
+            code,
+            'const tapPosition = getViewPosition(\n                tapUv,',
+            'const tapPosition = getViewPosition(\n                guideUv,',
+          )
+          return { loader: 'ts', contents: code }
         })
         b.onLoad({ filter: /vbaoKernelPrimitives\.ts$/ }, (a) => ({
           loader: 'ts',

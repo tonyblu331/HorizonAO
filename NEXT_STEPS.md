@@ -8,7 +8,9 @@ quality remain open. See [findings](EVIDENCE.md#projected-area-and-regional-visi
 
 1. On a physical GPU with WebGPU timestamp queries, follow
    [Deciding](research/contact/README.md#deciding). Quality already passes for
-   4 × 8, 2 × 12 and 3 × 10 against the shipped default; timing decides.
+   full-resolution 4 × 8, 2 × 12 and 3 × 10 and for several half-resolution
+   variants against the shipped default; timing decides. Start with `coreRes`
+   (same pass count as the default) and `coreTwelveResPlane` (same tap count).
    Keep `out/hardware*.json` with GPU, driver, browser and power settings.
 2. Extend the timing runner to CORTAO, n8ao and spiral SSAO before ranking
    them. Freeze identical inputs, account for required packing, reconstruction,

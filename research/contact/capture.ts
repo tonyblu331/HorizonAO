@@ -28,6 +28,11 @@ const shapes = {
   coreAdaptive: [4, 8],
   coreAdaptiveDeep: [2, 8],
 }
+// "Res" variants march at half resolution and go through the product's
+// edge-aware upsample. "Plane" adds the full-resolution plane filter on top.
+for (const name of ['core', 'coreTwelve', 'coreStable'])
+  for (const suffix of ['Res', 'ResPlane', 'ResSnap', 'ResSnapPlane'])
+    shapes[name + suffix] = shapes[name]
 const renderer = new T.WebGPURenderer({ antialias: false })
 globalThis.ready = renderer.init().then(() => {
   if (!renderer.backend.isWebGPUBackend) throw Error('WebGPU required')
@@ -132,12 +137,12 @@ globalThis.capture = async (
         contrast: variant.startsWith('default') ? 1.8 : 1,
         slices,
         samples,
-        resolutionScale: 1,
+        resolutionScale: variant.includes('Res') ? 0.5 : 1,
       },
     })
   }
   if (node) x = node.getTextureNode().r
-  if (variant.includes('Plane') || variant.startsWith('core'))
+  if (variant.includes('Plane') || (variant.startsWith('core') && !variant.includes('Res')))
     x = planeFilter(node.getTextureNode(), depth, normal, cam, w, h)
   const pipe = new T.RenderPipeline(
     renderer,

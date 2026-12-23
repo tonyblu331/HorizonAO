@@ -9,7 +9,11 @@ captures still need review before a preset changes.
 import json, pathlib
 
 BUDGET_MS = 1.0
-CANDIDATES = ("core", "coreTwelve", "coreStable", "coreLite")
+CANDIDATES = ("core", "coreTwelve", "coreStable", "coreLite") + tuple(
+    name + suffix
+    for name in ("core", "coreTwelve", "coreStable")
+    for suffix in ("Res", "ResPlane", "ResSnap", "ResSnapPlane")
+)
 
 scores = json.loads(pathlib.Path("out/holdout.json").read_text())["radius_1"]
 timings = [
@@ -27,4 +31,4 @@ for k in CANDIDATES:
         verdict = f"REJECT: p95 {p95:.2f} ms is over {BUDGET_MS} ms"
     else:
         verdict = f"PASS: p95 {p95:.2f} ms, review captures next"
-    print(f"{k:12s} {verdict}")
+    print(f"{k:24s} {verdict}")

@@ -167,6 +167,25 @@ half resolution with contrast 1.8. Only radius is matched to the reference.
 The candidates run at full resolution, so they shade four times the pixels of the
 default before counting taps. Their cost is the open question.
 
+## Half resolution
+
+The same estimator marched at half resolution, then upsampled by the product's
+edge-aware resolve (`Res`), optionally followed by the plane filter (`Plane`).
+The default takes 48 taps per pixel, as does 2 × 12.
+
+| Method | RMSE ↓ | Slats and post ↓ | Reprojected error change ↓ |
+| --- | ---: | ---: | ---: |
+| Shipped default | .1250 | .1586 | .0627 |
+| 4 × 8 `Res` | .0927 | .1267 | .0526 |
+| 4 × 8 `ResPlane` | .0903 | .1254 | .0471 |
+| 2 × 12 `ResPlane` | .0836 | .1296 | .0544 |
+| 3 × 10 `ResPlane` | .0847 | .1270 | .0500 |
+
+All four beat the shipped default on the three errors. Without the plane filter,
+2 × 12 is worse on motion. `ResSnap` variants also move the receiver onto a depth
+texel center. That raised thin-geometry error for every shape (4 × 8 `Res`: .1267
+to .1791), so it is not worth pursuing as written.
+
 ## Deciding
 
 After `holdout.sh`, run on a physical GPU:
