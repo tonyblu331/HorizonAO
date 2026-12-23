@@ -12,8 +12,9 @@ the movers block within distance 1. 64 world directions are shared, and each
 surface uses up to 32 above it. Static geometry is left out because it is the
 same constant for both.
 
-- **Push:** movers are drawn twice, old and new, into one counter per point and
-  direction. A point's AO count changes only when a counter leaves or reaches zero.
+- **Push:** a compute pass lists the surfaces each mover can affect, then movers
+  are drawn twice, old and new, into one counter per point and direction. A
+  point's AO count changes only when a counter leaves or reaches zero.
 - **Depth maps:** movers are redrawn once per direction, nearest and farthest
   depth, and every point looks up every direction. Run at 2048 and 4096.
 

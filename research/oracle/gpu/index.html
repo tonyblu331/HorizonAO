@@ -64,24 +64,6 @@ function boundsOf(data, frames, fr) {
   })
 }
 
-// Can a mover inside this box block any point of the face within distance 1?
-function reaches(face, size, a, b) {
-  const extent = [face.w * size, face.h * size]
-  let above = 0
-  let spread = 0
-  for (let k = 0; k < 3; k++) {
-    const corner = face.o[k]
-    const ends = [corner, corner + face.u[k] * extent[0], corner + face.v[k] * extent[1]]
-    ends.push(ends[1] + ends[2] - corner)
-    const lo = Math.min(a[0][k], b[0][k])
-    const hi = Math.max(a[1][k], b[1][k])
-    if (lo > Math.max(...ends) + 1 || hi < Math.min(...ends) - 1) return false
-    above += ((lo + hi) / 2 - corner) * face.n[k]
-    spread += (Math.abs(face.n[k]) * (hi - lo)) / 2
-  }
-  return above + spread > 0 && above - spread < 1
-}
-
 // ---- GPU helpers ----
 
 let device
@@ -131,6 +113,37 @@ fn corner(i: u32) -> vec3f { return vec3f(tris[i * 3u], tris[i * 3u + 1u], tris[
 `
 
 // ---- push ----
+
+// Lists the surfaces each mover's old or new box can affect, and sizes the draw.
+const CULL = /* wgsl */ `
+struct Face { o: vec4f, u: vec4f, v: vec4f, n: vec4f, }
+struct Step { previous: u32, next: u32, movers: u32, faces: u32, size: f32, kindMovers: u32, }
+@group(0) @binding(0) var<storage, read> faces: array<Face>;
+@group(0) @binding(1) var<storage, read> boxes: array<vec4f>; // (frame * movers + mover) * 2: low, high
+@group(0) @binding(2) var<storage, read> list: array<vec2u>; // mover, its first float
+@group(0) @binding(3) var<uniform> step: Step;
+@group(0) @binding(4) var<storage, read_write> pairs: array<vec2u>;
+@group(0) @binding(5) var<storage, read_write> args: array<atomic<u32>>; // one indirect draw
+
+@compute @workgroup_size(64) fn main(@builtin(global_invocation_id) id: vec3u) {
+  if (id.x >= step.faces || id.y >= step.kindMovers) { return; }
+  let face = faces[id.x];
+  let mover = list[id.y];
+  let a = (step.previous * step.movers + mover.x) * 2u;
+  let b = (step.next * step.movers + mover.x) * 2u;
+  let lo = min(boxes[a].xyz, boxes[b].xyz);
+  let hi = max(boxes[a + 1u].xyz, boxes[b + 1u].xyz);
+  let across = face.u.xyz * (face.o.w * step.size);
+  let along = face.v.xyz * (face.u.w * step.size);
+  let low = face.o.xyz + min(across, vec3f(0.0)) + min(along, vec3f(0.0));
+  let high = face.o.xyz + max(across, vec3f(0.0)) + max(along, vec3f(0.0));
+  if (any(lo > high + 1.0) || any(hi < low - 1.0)) { return; }
+  let above = dot((lo + hi) * 0.5 - face.o.xyz, face.n.xyz);
+  let spread = dot(abs(face.n.xyz), hi - lo) * 0.5;
+  if (above + spread <= 0.0 || above - spread >= 1.0) { return; }
+  pairs[atomicAdd(&args[1], 32u) / 32u] = vec2u(id.x, mover.y);
+}
+`
 
 const PUSH = /* wgsl */ `${SHARED}
 struct Draw { base: u32, size: f32, target_: vec2f, }
@@ -235,7 +248,22 @@ async function makePush(scene) {
   const ao = storage(texels * 4)
 
   const kinds = [...new Set(data.movers)]
-  const pairBuffers = kinds.map(() => storage(faces.length * data.movers.length * 8))
+  const cull = device.createComputePipeline({ layout: 'auto', compute: { module: await module(CULL) } })
+  const boxes = storage(new Float32Array(bounds.flatMap((frame) => frame.flatMap(([lo, hi]) => [...lo, 0, ...hi, 0]))))
+  const culls = kinds.map((tris) => {
+    const list = data.movers.flatMap((n, m) => (n === tris ? [m, data.firstTri[m] * 3] : []))
+    const movers = list.length / 2
+    const made = {
+      tris,
+      movers,
+      list: storage(new Uint32Array(list)),
+      step: buffer(32, GPUBufferUsage.UNIFORM),
+      pairs: storage(faces.length * movers * 8),
+      args: buffer(16, GPUBufferUsage.STORAGE | GPUBufferUsage.INDIRECT),
+    }
+    made.group = bind(cull, [[0, faceBuffer], [1, boxes], [2, made.list], [3, made.step], [4, made.pairs], [5, made.args]])
+    return made
+  })
   const uniforms = Array.from({ length: data.head.frames }, (_, fr) => {
     const made = buffer(16, GPUBufferUsage.UNIFORM)
     const words = new ArrayBuffer(16)
@@ -250,7 +278,7 @@ async function makePush(scene) {
     if (!groups.has(key)) {
       groups.set(key, device.createBindGroup({
         layout: layout && add.getBindGroupLayout(0),
-        entries: [triBuffer, faceBuffer, faceDirsBuffer, dirsBuffer, pairBuffers[kind], uniforms[fr], count, ao]
+        entries: [triBuffer, faceBuffer, faceDirsBuffer, dirsBuffer, culls[kind].pairs, uniforms[fr], count, ao]
           .map((b, binding) => ({ binding, resource: { buffer: b } })),
       }))
     }
@@ -261,37 +289,38 @@ async function makePush(scene) {
     ao,
     // previous = null draws the first frame from nothing
     encode(encoder, previous, next, timestamps) {
-      const started = performance.now()
       if (previous === null) {
         encoder.clearBuffer(count)
         encoder.clearBuffer(ao)
       }
-      const lists = kinds.map(() => [])
-      data.movers.forEach((tris, m) => {
-        const a = bounds[previous ?? next][m]
-        const b = bounds[next][m]
-        const list = lists[kinds.indexOf(tris)]
-        faces.forEach((face, f) => {
-          if (reaches(face, size, a, b)) list.push(f, data.firstTri[m] * 3)
-        })
+      const finding = encoder.beginComputePass({
+        timestampWrites: timestamps && { querySet: timestamps, beginningOfPassWriteIndex: 0 },
       })
-      lists.forEach((list, i) => device.queue.writeBuffer(pairBuffers[i], 0, new Uint32Array(list)))
-      const cpu = performance.now() - started
+      finding.setPipeline(cull)
+      for (const kind of culls) {
+        const step = new ArrayBuffer(32)
+        new Uint32Array(step).set([previous ?? next, next, data.movers.length, faces.length])
+        new Float32Array(step).set([size], 4)
+        new Uint32Array(step).set([kind.movers], 5)
+        device.queue.writeBuffer(kind.step, 0, step)
+        device.queue.writeBuffer(kind.args, 0, new Uint32Array([kind.tris * 3, 0, 0, 0]))
+        finding.setBindGroup(0, kind.group)
+        finding.dispatchWorkgroups(Math.ceil(faces.length / 64), kind.movers)
+      }
+      finding.end()
       const pass = encoder.beginRenderPass({
         colorAttachments: [{ view, loadOp: 'clear', storeOp: 'discard' }],
-        timestampWrites: timestamps && { querySet: timestamps, beginningOfPassWriteIndex: 0, endOfPassWriteIndex: 1 },
+        timestampWrites: timestamps && { querySet: timestamps, endOfPassWriteIndex: 1 },
       })
       for (const [pipelineNow, fr] of [[add, next], [sub, previous]]) {
         if (fr === null) continue
         pass.setPipeline(pipelineNow)
-        kinds.forEach((tris, i) => {
-          if (!lists[i].length) return
+        culls.forEach((kind, i) => {
           pass.setBindGroup(0, group(i, fr))
-          pass.draw(tris * 3, (lists[i].length / 2) * RAYS)
+          pass.drawIndirect(kind.args, 0)
         })
       }
       pass.end()
-      return cpu
     },
     async masks(sample) {
       const counts = await read(count, texels * RAYS * 4)
@@ -302,7 +331,7 @@ async function makePush(scene) {
       })
     },
     destroy() {
-      for (const b of [count, ao, ...pairBuffers, ...uniforms]) b.destroy()
+      for (const b of [count, ao, boxes, ...uniforms, ...culls.flatMap((k) => [k.list, k.step, k.pairs, k.args])]) b.destroy()
       target.destroy()
     },
   }
@@ -493,7 +522,6 @@ async function makeDepth(scene, resolution) {
         pass.dispatchWorkgroups(width / 64, Math.ceil(texels / width))
         pass.end()
       }
-      return 0
     },
     async masks(sample) {
       const all = await read(mask, texels * 4)
@@ -547,7 +575,6 @@ async function time(method, frames) {
   const resolve = device.createBuffer({ size: 16, usage: GPUBufferUsage.QUERY_RESOLVE | GPUBufferUsage.COPY_SRC })
   const result = device.createBuffer({ size: 16, usage: GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST })
   const gpu = []
-  const cpu = []
   const first = device.createCommandEncoder()
   method.encode(first, null, 0)
   device.queue.submit([first.finish()])
@@ -559,7 +586,7 @@ async function time(method, frames) {
   const warm = quick ? 1 : 10
   for (let i = 1; i <= warm + REPEATS; i++) {
     const encoder = device.createCommandEncoder()
-    const spent = method.encode(encoder, at(i - 1), at(i), query)
+    method.encode(encoder, at(i - 1), at(i), query)
     encoder.resolveQuerySet(query, 0, 2, resolve, 0)
     encoder.copyBufferToBuffer(resolve, 0, result, 0, 16)
     device.queue.submit([encoder.finish()])
@@ -567,13 +594,12 @@ async function time(method, frames) {
     const [begin, end] = new BigUint64Array(result.getMappedRange())
     if (i > warm) {
       gpu.push(Number(end - begin) / 1e6)
-      cpu.push(spent)
     }
     result.unmap()
   }
   query.destroy()
   const median = (list) => [...list].sort((a, b) => a - b)[Math.floor(list.length / 2)]
-  return { gpu: median(gpu), cpu: median(cpu) }
+  return { gpu: median(gpu) }
 }
 
 async function run() {
@@ -598,7 +624,7 @@ async function run() {
   if (software) say('SOFTWARE GPU: times below are not evidence.')
   if (!timed) say('No timestamp queries: error only, no timings and no verdict.')
   say()
-  say('spacing  speed  method       GPU ms   CPU ms   wrong of blocked  wrong of all')
+  say('spacing  speed  method       GPU ms   wrong of blocked  wrong of all')
 
   const spacings = params.has('coarse') ? [0] : [0, 1]
   const rows = []
@@ -635,12 +661,12 @@ async function run() {
       for (const [name, make] of made) {
         const method = await make()
         const error = await check(method, scene, truth, sample)
-        const spent = timed ? await time(method, data.head.frames) : { gpu: NaN, cpu: NaN }
+        const spent = timed ? await time(method, data.head.frames) : { gpu: NaN }
         method.destroy()
         row[name] = { ...spent, ...error }
         const percent = (x) => `${(100 * x).toFixed(3)}%`
         say(`${size.toFixed(4)}   ${String(row.speed).padEnd(5)}  ${name.padEnd(11)}  ${spent.gpu.toFixed(2).padStart(6)}   `
-          + `${spent.cpu.toFixed(2).padStart(6)}   ${percent(error.ofBlocked).padStart(16)}  ${percent(error.ofAll).padStart(12)}`)
+          + `${percent(error.ofBlocked).padStart(16)}  ${percent(error.ofAll).padStart(12)}`)
         if (error.aoMismatch) say(`  AO count disagrees with the counters on ${error.aoMismatch} samples`)
         if (failures.length) throw new Error(failures[0])
       }
