@@ -148,6 +148,59 @@ Use these scores for raw linear accessibility under these settings only.
 | Spiral SSAO | .2389 | .4739 | .0155 |
 | CPU regional fixed 32 | .0241 | .0327 | .0159 |
 
+## Ship control: the public defaults
+
+The "Horizon" rows above run 4 × 8 at full resolution, which is not what a user
+gets. These rows do: `new VBAONode(depth, normal, camera, { radius })`, 3 × 8 at
+half resolution with contrast 1.8. Only radius is matched to the reference.
+
+| Method | RMSE ↓ | Slats and post ↓ | Reprojected error change ↓ |
+| --- | ---: | ---: | ---: |
+| Shipped default | .1250 | .1586 | .0627 |
+| Shipped default, contrast 1 | .1507 | .2169 | .0455 |
+| Projected 4 × 8, filtered | .0834 | .1170 | .0231 |
+| Projected 2 × 12, filtered | .0712 | .0949 | .0371 |
+| Projected 3 × 10, filtered | .0757 | .0894 | .0268 |
+| Projected 2 × 4, filtered | .1335 | .2158 | .0336 |
+
+4 × 8, 2 × 12 and 3 × 10 beat the shipped default on all three. 2 × 4 does not.
+The candidates run at full resolution, so they shade four times the pixels of the
+default before counting taps. Their cost is the open question.
+
+## Half resolution
+
+The same estimator marched at half resolution, then upsampled by the product's
+edge-aware resolve (`Res`), optionally followed by the plane filter (`Plane`).
+The default takes 48 taps per pixel, as does 2 × 12.
+
+| Method | RMSE ↓ | Slats and post ↓ | Reprojected error change ↓ |
+| --- | ---: | ---: | ---: |
+| Shipped default | .1250 | .1586 | .0627 |
+| 4 × 8 `Res` | .0927 | .1267 | .0526 |
+| 4 × 8 `ResPlane` | .0903 | .1254 | .0471 |
+| 2 × 12 `ResPlane` | .0836 | .1296 | .0544 |
+| 3 × 10 `ResPlane` | .0847 | .1270 | .0500 |
+
+All four beat the shipped default on the three errors. Without the plane filter,
+2 × 12 is worse on motion. `ResSnap` variants also move the receiver onto a depth
+texel center. That raised thin-geometry error for every shape (4 × 8 `Res`: .1267
+to .1791), so it is not worth pursuing as written.
+
+## Deciding
+
+After `holdout.sh`, run on a physical GPU:
+
+```sh
+node bundle.mjs
+AO_CHROME=/path/to/chrome python hardware.py
+AO_CHROME=/path/to/chrome python hardware.py --reverse
+python decide.py
+```
+
+`decide.py` passes a candidate when it beats the shipped default on the three
+errors and its p95 frame GPU time (AO, filter or resolve, output) at 2560 × 1440
+is under 1 ms in both runs.
+
 At radius 1 the original linear estimate is too bright on average (+.0714).
 Changing interval coordinates, slice mass and reduction together cuts error
 44.5% at matched thickness, snapping and filtering. Snapping alone on the
