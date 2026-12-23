@@ -1,0 +1,344 @@
+import {
+  HalfFloatType,
+  NearestFilter,
+  NoColorSpace,
+  NodeMaterial,
+  NodeUpdateType,
+  QuadMesh,
+  RGBAIntegerFormat,
+  RedFormat,
+  RenderTarget,
+  RendererUtils,
+  TempNode,
+  UnsignedIntType,
+  Vector2,
+  Vector4,
+  type Camera,
+  type NodeFrame,
+  type PerspectiveCamera,
+  type TextureNode,
+} from 'three/webgpu'
+import {
+  Fn,
+  If,
+  Loop,
+  bitAnd,
+  dot,
+  float,
+  floor,
+  getViewPosition,
+  int,
+  logarithmicDepthToViewZ,
+  max,
+  min,
+  outputStruct,
+  passTexture,
+  reference,
+  screenCoordinate,
+  shiftRight,
+  texture,
+  uint,
+  uniform,
+  uv,
+  uvec4,
+  vec2,
+  vec4,
+  viewZToPerspectiveDepth,
+} from 'three/tsl'
+
+import {
+  VBAO_CONTACT_THICKNESS_RADIUS_RATIO,
+  VBAO_DEFAULTS,
+  clampVbaoNodeOptions,
+  type VBAONodeOptions,
+} from './vbaoConstants'
+import {
+  VBAO_TILE_SPAN,
+  vbaoPackedResolveFn,
+  vbaoPackedTraceFn,
+  vbaoTileDepthEncodeFn,
+} from './vbaoPackedKernel'
+import { type Node, type SampleableNode } from './vbaoUtils'
+
+const quadMesh = new QuadMesh()
+const drawingSize = new Vector2()
+
+/** Bytes held by the packed path at one output size. The final AO texture is included. */
+export function estimateVbaoPackedBytes(width: number, height: number): number {
+  const tiles = Math.ceil(width / VBAO_TILE_SPAN) * Math.ceil(height / VBAO_TILE_SPAN)
+  return tiles * 16 * 2 + width * height * 2
+}
+
+/** Bytes held by the default half-res path: RG16F raw plus the R16F full-res resolve. */
+export function estimateVbaoDefaultBytes(width: number, height: number): number {
+  return Math.round(width / 2) * Math.round(height / 2) * 4 + width * height * 2
+}
+
+function createTileTarget(name: string): RenderTarget {
+  const target = new RenderTarget(1, 1, {
+    depthBuffer: false,
+    format: RGBAIntegerFormat,
+    type: UnsignedIntType,
+    magFilter: NearestFilter,
+    minFilter: NearestFilter,
+    generateMipmaps: false,
+  })
+  target.texture.name = name
+  target.texture.colorSpace = NoColorSpace
+  // three r184 binds integer textures as `texture_2d<u32>` only when this flag is set.
+  ;(target.texture as unknown as { isDataTexture: boolean }).isDataTexture = true
+  return target
+}
+
+/**
+ * Experimental half-res VBAO that stores 16 pixels per texel.
+ *
+ * Same visibility bitmask and the same 48 samples per half-res pixel as the
+ * default 3x8 path. What changes is the layout:
+ *
+ * 1. pack: 16 half-res depths go into one RGBA32Uint texel
+ * 2. trace: 2 slices x 12 steps, rotated over a 4x4 block, 16 AO bytes per texel
+ * 3. resolve: a depth and normal aware blend that brings the rotations together
+ *
+ * It holds less memory than the default path and keeps no history. It has no
+ * receiver confidence, so softness, polish and temporal stay on `VBAONode`.
+ * Perspective cameras only.
+ */
+export class VBAOPackedNode extends TempNode<'float'> {
+  static get type(): string {
+    return 'VBAOPackedNode'
+  }
+
+  readonly depthNode: SampleableNode
+  readonly normalNode: SampleableNode
+  readonly camera: PerspectiveCamera
+
+  readonly radius = uniform(VBAO_DEFAULTS.radius)
+  readonly thickness = uniform(VBAO_DEFAULTS.thickness)
+  readonly strength = uniform(VBAO_DEFAULTS.strength)
+  readonly contrast = uniform(VBAO_DEFAULTS.contrast)
+
+  updateBeforeType = NodeUpdateType.FRAME
+
+  private readonly fullSize = uniform(new Vector2(1, 1))
+  private readonly projection = uniform(new Vector4(1, 1, 0, 0))
+  private readonly projectionInverse
+  private readonly cameraNear
+  private readonly cameraFar
+
+  private readonly depthTiles = createTileTarget('VBAO.Packed.Depth')
+  private readonly aoTiles = createTileTarget('VBAO.Packed.Trace')
+  private readonly output = new RenderTarget(1, 1, {
+    depthBuffer: false,
+    format: RedFormat,
+    type: HalfFloatType,
+  })
+  private readonly packMaterial = new NodeMaterial()
+  private readonly traceMaterial = new NodeMaterial()
+  private readonly resolveMaterial = new NodeMaterial()
+  private readonly outputTextureNode: TextureNode
+  private rendererState: ReturnType<typeof RendererUtils.resetRendererState> | undefined
+
+  constructor(depthNode: Node, normalNode: Node, camera: Camera, options: VBAONodeOptions = {}) {
+    super('float')
+    if ((camera as PerspectiveCamera).isPerspectiveCamera !== true) {
+      throw new Error('VBAOPackedNode: needs a perspective camera. Use VBAONode for other cameras.')
+    }
+    this.depthNode = depthNode as SampleableNode
+    this.normalNode = normalNode as SampleableNode
+    this.camera = camera as PerspectiveCamera
+
+    const settings = clampVbaoNodeOptions(options)
+    this.radius.value = settings.radius
+    this.thickness.value = settings.thickness
+    this.strength.value = settings.strength
+    this.contrast.value = settings.contrast
+
+    this.projectionInverse = uniform(camera.projectionMatrixInverse)
+    this.cameraNear = reference('near', 'float', camera)
+    this.cameraFar = reference('far', 'float', camera)
+
+    this.output.texture.name = 'VBAO.Packed.Resolve'
+    this.output.texture.colorSpace = NoColorSpace
+    this.packMaterial.name = 'VBAOPackedDepth'
+    this.traceMaterial.name = 'VBAOPackedTrace'
+    this.resolveMaterial.name = 'VBAOPackedResolve'
+    this.outputTextureNode = passTexture(this as never, this.output.texture) as unknown as TextureNode
+  }
+
+  getTextureNode(): TextureNode {
+    return this.outputTextureNode
+  }
+
+  setSize(width: number, height: number): void {
+    const fullWidth = Math.max(1, Math.round(width))
+    const fullHeight = Math.max(1, Math.round(height))
+    const tilesX = Math.ceil(fullWidth / VBAO_TILE_SPAN)
+    const tilesY = Math.ceil(fullHeight / VBAO_TILE_SPAN)
+    this.fullSize.value.set(fullWidth, fullHeight)
+    this.depthTiles.setSize(tilesX, tilesY)
+    this.aoTiles.setSize(tilesX, tilesY)
+    this.output.setSize(fullWidth, fullHeight)
+  }
+
+  updateBefore(frame: NodeFrame): boolean | undefined {
+    const renderer = frame.renderer
+    if (renderer === null || renderer === undefined) return undefined
+    this.rendererState = RendererUtils.resetRendererState(renderer, this.rendererState as never)
+
+    const size = renderer.getDrawingBufferSize(drawingSize)
+    this.setSize(size.width, size.height)
+    const m = this.camera.projectionMatrix.elements
+    this.projection.value.set(m[0] as number, m[5] as number, m[8] as number, m[9] as number)
+
+    const passes = [
+      [this.packMaterial, this.depthTiles, 'VBAO.Packed.Depth'],
+      [this.traceMaterial, this.aoTiles, 'VBAO.Packed.Trace'],
+      [this.resolveMaterial, this.output, 'VBAO.Packed.Resolve'],
+    ] as const
+    for (const [material, target, name] of passes) {
+      quadMesh.material = material
+      quadMesh.name = name
+      renderer.setRenderTarget(target)
+      quadMesh.render(renderer)
+    }
+
+    RendererUtils.restoreRendererState(renderer, this.rendererState)
+    return true
+  }
+
+  setup(builder: any): TextureNode {
+    const fullSize = this.fullSize as any
+    const tilesDepth = texture(this.depthTiles.texture) as any
+    const tilesAo = texture(this.aoTiles.texture) as any
+
+    const sampleDepth = (uvCoord: any) => {
+      const d = (this.depthNode as any).sample(uvCoord).r
+      if (builder.renderer.logarithmicDepthBuffer === true) {
+        const vz = logarithmicDepthToViewZ(d, this.cameraNear, this.cameraFar)
+        return viewZToPerspectiveDepth(vz, this.cameraNear, this.cameraFar)
+      }
+      return d
+    }
+    const viewPosition = (uvCoord: any, depth: any) =>
+      getViewPosition(uvCoord, depth, this.projectionInverse as any)
+    const pixelUv = (pixel: any) => pixel.add(vec2(0.5)).div(fullSize)
+    // Half-res pixel to full-res pixel. The checkered offset visits every row and column.
+    const fullPixel = (half: any) =>
+      min(
+        half.mul(2).add(vec2(half.y.mod(2), half.x.mod(2))),
+        fullSize.sub(vec2(1)),
+      )
+    const blockPixel = (i: any) =>
+      floor(screenCoordinate.xy)
+        .mul(4)
+        .add(vec2(float(bitAnd(i, int(3))), float(shiftRight(i, uint(2)))))
+
+    this.packMaterial.fragmentNode = (outputStruct as any)(
+      (Fn as any)(() => {
+        const z0 = vec4(0).toVar('vbaoPackZ0')
+        const z1 = vec4(0).toVar('vbaoPackZ1')
+        const z2 = vec4(0).toVar('vbaoPackZ2')
+        const z3 = vec4(0).toVar('vbaoPackZ3')
+        const rows = [z0, z1, z2, z3]
+        for (let i = 0; i < 16; i += 1) {
+          const p = pixelUv(fullPixel(floor(screenCoordinate.xy).mul(4).add(vec2(i & 3, i >> 2))))
+          const depth = sampleDepth(p)
+          const row = rows[i >> 2] as any
+          const lane = ['x', 'y', 'z', 'w'][i & 3] as string
+          // Zero marks the sky.
+          row[lane].assign(
+            depth
+              .greaterThanEqual(float(1))
+              .select(float(0), viewPosition(p, depth).z.negate()),
+          )
+        }
+        return (vbaoTileDepthEncodeFn as any)({ z0, z1, z2, z3 })
+      })(),
+    )
+
+    this.traceMaterial.fragmentNode = (outputStruct as any)(
+      (Fn as any)(() => {
+        const packed = uvec4(0).toVar('vbaoPackedAo') as any
+        const baseThickness = min(
+          this.thickness,
+          this.radius.mul(float(VBAO_CONTACT_THICKNESS_RADIUS_RATIO)),
+        ).toVar('vbaoPackedThickness')
+        ;(Loop as any)({ start: int(0), end: int(16), type: 'int', condition: '<' }, ({ i }: any) => {
+          const half = blockPixel(i).toVar('vbaoTraceHalf')
+          const pixel = fullPixel(half).toVar('vbaoTracePixel')
+          const p = pixelUv(pixel).toVar('vbaoTraceUv')
+          const depth = sampleDepth(p).toVar('vbaoTraceDepth')
+          const access = float(1).toVar('vbaoTraceAccess')
+          If(depth.lessThan(float(1)), () => {
+            const raw = (vbaoPackedTraceFn as any)({
+              tiles: tilesDepth,
+              halfPixel: half,
+              pixel,
+              P: viewPosition(p, depth),
+              N: (this.normalNode as any).sample(p).rgb.normalize(),
+              fullSize,
+              proj: this.projection,
+              radius: this.radius,
+              thickness: baseThickness,
+            })
+            access.assign(
+              float(1).sub(float(1).sub(raw.clamp(0, 1).pow(this.contrast)).mul(this.strength)),
+            )
+          })
+          const byte = uint(floor(access.clamp(0, 1).mul(255).add(0.5)))
+          packed
+            .element(shiftRight(i, uint(2)))
+            .addAssign(byte.shiftLeft(uint(bitAnd(i, int(3))).mul(uint(8))))
+        })
+        return packed
+      })(),
+    )
+
+    this.resolveMaterial.fragmentNode = (Fn as any)(() => {
+      const p = uv()
+      const depth = sampleDepth(p).toVar('vbaoPackedCenterDepth')
+      const normal = (this.normalNode as any).sample(p).rgb.toVar('vbaoPackedCenterNormal')
+      const result = float(1).toVar('vbaoPackedResult')
+      If(depth.lessThan(float(1)), () => {
+        result.assign(
+          (vbaoPackedResolveFn as any)({
+            depthTiles: tilesDepth,
+            aoTiles: tilesAo,
+            pixel: floor(screenCoordinate.xy),
+            P: viewPosition(p, depth),
+            N: normal.div(max(dot(normal, normal).sqrt(), float(1e-6))),
+            fullSize,
+            proj: this.projection,
+          }),
+        )
+      })
+      return vec4(result, 0, 0, 1)
+    })()
+
+    for (const material of [this.packMaterial, this.traceMaterial, this.resolveMaterial]) {
+      material.needsUpdate = true
+    }
+    return this.outputTextureNode
+  }
+
+  dispose(): void {
+    this.depthTiles.dispose()
+    this.aoTiles.dispose()
+    this.output.dispose()
+    this.packMaterial.dispose()
+    this.traceMaterial.dispose()
+    this.resolveMaterial.dispose()
+    super.dispose()
+  }
+}
+
+/** Creates an experimental packed half-res VBAO node. */
+export function vbaoPacked(
+  depthNode: Node,
+  normalNode: Node,
+  camera: Camera,
+  options?: VBAONodeOptions,
+): VBAOPackedNode {
+  return new VBAOPackedNode(depthNode, normalNode, camera, options)
+}

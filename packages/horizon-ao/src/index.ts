@@ -8,6 +8,12 @@
  */
 
 export { VBAONode, vbao } from './VBAONode'
+export {
+  VBAOPackedNode,
+  estimateVbaoDefaultBytes,
+  estimateVbaoPackedBytes,
+  vbaoPacked,
+} from './VBAOPackedNode'
 export { VBAOTemporalAccumulateNode } from './VBAOTemporalAccumulateNode'
 export { VBAO_TEMPORAL_PRESETS, resolveTemporalPreset } from './vbaoConstants'
 export type { VBAONodeOptions, VBAOQualityPreset, VBAOTemporalOptions, VBAOTemporalPreset } from './vbaoConstants'
