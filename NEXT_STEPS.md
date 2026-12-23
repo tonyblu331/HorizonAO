@@ -6,7 +6,7 @@ quality remain open. See [findings](EVIDENCE.md#projected-area-and-regional-visi
 
 ## Next measurement
 
-1. On a physical GPU with WebGPU timestamp queries, follow
+1. No candidate or preset ships without this. On a physical GPU with WebGPU timestamp queries, follow
    [Deciding](research/contact/README.md#deciding). Quality already passes for
    full-resolution 4 × 8, 2 × 12 and 3 × 10 and for several half-resolution
    variants against the shipped default; timing decides. Start with `coreRes`

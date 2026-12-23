@@ -71,7 +71,7 @@ globalThis.capture = async (
     node.sampleCount = 16
     node.radius.value = radius
     node.resolutionScale = 1
-    node.temporalBlend.value = 1
+    node.temporal = false
   } else if (variant.startsWith('shipped')) {
     // The public defaults as a user gets them. Only radius is matched to the
     // reference. shippedLinear drops the 1.8 contrast to compare raw accessibility.

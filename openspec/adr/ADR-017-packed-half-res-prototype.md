@@ -1,0 +1,48 @@
+# ADR-017: Packed Half-Res Prototype
+
+## Status
+
+Proposed. Opt-in only. `VBAONode` and its defaults do not change.
+
+## Context
+
+The default half-res path has two costs that limit it: noise and banding from too few directions per pixel, and one depth read per sample. Any fix must not add memory and must not use a neural net.
+
+## Decision
+
+Add `VBAOPackedNode` beside `VBAONode`.
+
+1. Pack 16 half-res depths into one RGBA32Uint texel.
+2. Trace 2 slices x 12 steps per half-res pixel, rotated over a 4x4 block. That is 48 samples, the same as 3x8.
+3. Blend the 16 rotations at full res, held to each pixel's own plane.
+
+## Memory
+
+| Output | Default | Packed |
+| --- | ---: | ---: |
+| 1280x720 | 2.76 MB | 2.30 MB |
+| 1920x1080 | 6.22 MB | 5.18 MB |
+| 2560x1440 | 11.06 MB | 9.22 MB |
+
+Both include the R16F final texture. A unit test fails if packed ever reaches the default.
+
+## Trade-offs
+
+- No receiver confidence, so softness, polish and temporal stay on `VBAONode`.
+- Perspective cameras only.
+- Uses the projected-area kernel, so the look differs from the default at equal settings.
+- Each packed read is 128 bits against 32 for a depth read.
+- Thin rails can leave faint repeated lines in their shadow.
+- Sets `isDataTexture` on two render targets, because three r184 binds integer textures only for data textures.
+
+## Gates
+
+| Gate | Status |
+| --- | --- |
+| Real shader beats default on ray-traced scenes | PASS, see `research/packed-ao` |
+| Real shader beats default with the projected-area kernel | PASS, same place |
+| Less memory than default | PASS |
+| GPU time at 1080p on real hardware | **PENDING**, `/packed.html` |
+| Museum, Sponza and City captures | **PENDING** |
+
+Reject if real hardware shows it slower than the default at 1080p.

@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <link rel="icon" href="data:," />
+    <title>Packed AO timing</title>
+    <meta name="claude:search" content="A GPU timing page for two ambient occlusion shaders in HorizonAO. A person drags a divider over a small 3D scene to compare the default half-res path with the packed one, then presses a button to time both on their own graphics chip and copies the result. Grey clay-render look with one orange accent." />
+    <style>
+      :root{color-scheme:light dark;--bg:light-dark(#dcdad6,#1b1a19);--panel:light-dark(#f3f1ee,#262423);--ink:light-dark(#1d1b1a,#f0ece7);--soft:light-dark(#5b5652,#b3aba3);--hot:light-dark(#b93c00,#ff7a3c);--line:light-dark(#c2beb8,#45413e)}
+      :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+      *{box-sizing:border-box;min-width:0}
+      body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 "Instrument Sans",system-ui,sans-serif;overflow-x:clip}
+      main{max-width:1180px;margin:auto;padding:20px 16px 48px}
+      h1{font-size:clamp(28px,6vw,44px);line-height:1.05;margin:0 0 6px;letter-spacing:-.02em}
+      p{margin:0 0 14px;max-width:66ch;color:var(--soft)}
+      @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+    </style>
+  </head>
+  <body>
+    <main>
+      <h1>Packed AO timing</h1>
+      <p>Drag to compare. Left is your default. Right is the packed mode.</p>
+      <style>
+        figure{margin:0 0 6px;position:relative;aspect-ratio:16/9;background:#8d8a86;border-radius:6px;overflow:hidden;touch-action:pan-y}
+        figure canvas{width:100%!important;height:100%!important;display:block}
+        figure i{position:absolute;inset:0 auto 0 50%;width:2px;background:var(--hot);pointer-events:none}
+        figure b{position:absolute;bottom:8px;font-size:13px;padding:2px 8px;border-radius:4px;background:#1d1b1acc;color:#fff}
+        #left{left:8px}#right{right:8px}
+        input[type=range]{width:100%;height:44px;accent-color:var(--hot);margin:0}
+      </style>
+      <figure id="stage"><i id="bar"></i><b id="left">Default</b><b id="right">Packed</b></figure>
+      <input id="split" type="range" min="0" max="100" value="50" aria-label="Divider position" />
+      <style>
+        .row{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin:10px 0 18px}
+        button,select{font:600 16px/1 inherit;font-family:inherit;min-height:44px;padding:0 16px;border-radius:6px;border:1px solid var(--line);background:var(--panel);color:var(--ink)}
+        button:focus-visible,select:focus-visible,input:focus-visible{outline:3px solid var(--hot);outline-offset:2px}
+        #run{background:var(--hot);border-color:var(--hot);color:light-dark(#fff,#1b1a19)}
+        button:disabled{opacity:.55}
+      </style>
+      <div class="row">
+        <button id="run" disabled>Time both on this GPU</button>
+        <select id="size" aria-label="Test size">
+          <option value="1280x720">1280 x 720</option>
+          <option value="1920x1080" selected>1920 x 1080</option>
+          <option value="2560x1440">2560 x 1440</option>
+        </select>
+        <button id="copy" hidden>Copy result</button>
+      </div>
+      <p id="status" role="status">Starting WebGPU.</p>
+      <style>
+        dl{display:grid;gap:14px;margin:0;padding:18px;background:var(--panel);border-radius:6px}
+        dt{font-weight:600}dd{margin:0;display:grid;grid-template-columns:5.5em minmax(0,1fr) 5.5em;gap:8px;align-items:center;font-variant-numeric:tabular-nums}
+        dd span:last-child{text-align:end;font-weight:600}
+        dd u{display:block;height:18px;background:var(--soft);border-radius:2px;text-decoration:none}
+        dd.new u{background:var(--hot)}
+      </style>
+      <dl id="bars"></dl>
+      <p style="margin-top:14px">Lower is better. Time covers every AO pass, measured as the full wait for the GPU over many repeats, with the two modes taking turns. Memory counts the AO textures, the final one included.</p>
+    </main>
+    <script type="module" src="/src/packedBench.ts"></script>
+  </body>
+</html>

@@ -2,7 +2,7 @@
 set -eu
 cd "$(dirname "$0")"
 export OPENBLAS_NUM_THREADS=1
-test "$(git -C nilo rev-parse HEAD)" = a23c0b0c580201f82627fbb8e5789a1e5a6fe40d
+test "$(git -C nilo rev-parse HEAD)" = c770cf3a6232e47335b3dcebdfe430786a79b10c
 node export.mjs
 node bundle.mjs
 python trace.py
