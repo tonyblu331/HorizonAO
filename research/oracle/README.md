@@ -63,7 +63,7 @@ Coarse patches are not free either. At 0.0125 points that movers reach, taking
 the movers' rays from a patch of 0.025, 0.05 or 0.1 gives AO RMS error of 0.041,
 0.054 or 0.070.
 
-# Certificate lifetime oracle (stopped, no result)
+# Certificate lifetime oracle (G1 passes, G2 kills expiry)
 
 Can visibility certificates with expiry times make ambient occlusion work grow
 with what changes, instead of with pixels × rays? This test gives the idea a
@@ -97,3 +97,36 @@ one unit is reported as a sensitivity.
 
 Either gate kills the matching claim. Passing means only that a real certificate
 is worth trying.
+
+## Result
+
+Run on 2026-12-24 at `096d341`, all five cases at the full 64 frames. The program
+checks the baseline against full traversal on every ray and found no mismatch.
+Scratch builds ran one case per process, with no other change to the code.
+
+| Run | G1 | G2 | G1 ray-priced | G2 ray-priced | Mixed cells |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| **Moving camera, speed 1 (verdict)** | **2.66** | **1.00** | 2.65 | 1.11 | 32.1% |
+| Moving camera, speed 0.25 | 3.16 | 1.00 | 3.15 | 1.15 | 29.9% |
+| Static camera, speed 1 | 1.80 | 1.01 | 1.79 | 1.15 | 29.3% |
+| Static camera, speed 0.25 | 1.92 | 1.01 | 1.91 | 1.18 | 29.1% |
+| Static camera, speed 0 | 1.98 | 1.01 | 1.97 | 1.19 | 28.8% |
+
+- **G2 fails, so the expiry claim is dead.** Remembering a certificate across
+  frames saves almost nothing over sharing it within one frame, even with nothing
+  moving.
+- **G1 passes, but the gain is plain packet sharing**, which is prior work. With a
+  static camera it is under 2, because the baseline's cached blockers already
+  save most of the work.
+- **Mixed cells set the ceiling.** About 30% of cells hold both blocked and clear
+  rays and pay full price, so 4 × 4 sharing gives 2.66 times, not 16.
+
+Limits: one synthetic scene, operation counts rather than time, and a baseline
+that knows full geometry. A real certificate also pays for its bounds, which the
+oracle gets free.
+
+To repeat it, about three minutes on four threads:
+
+```sh
+g++ -O3 -march=native -fopenmp research/oracle/oracle.cpp -o /tmp/oracle && /tmp/oracle
+```

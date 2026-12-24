@@ -48,8 +48,7 @@ nor a decomposition of the estimator error.
 
 Full-resolution WebGPU, no history, linear half-float readback. Nilo
 CORTAO 0.6.0 uses 16 samples, depth-derived normals and its own filter, with
-`temporal` off. Sections of this file other than the two holdout tables were
-measured with 0.4.0 (a23c0b0).
+`temporal` off. The R15-R21 comparison in `bounds/` used 0.4.0 (a23c0b0).
 The unofficial n8ao-webgpu port uses its own matching camera pass, 16
 samples and two denoise iterations. The demo spiral uses 16 samples,
 bias 0.0201 and intensity 1.25. Three GTAO uses 16 samples and scale 1.
@@ -94,10 +93,11 @@ may over-occlude fine objects. The filter weights by normal agreement and
 distance from the receiver plane. Its cost is still unknown. This is a
 sequential ablation, with interactions between changes.
 
-Nilo CORTAO scores 0.13929, N8AO 0.18412, GTAO 0.21307 and SSAO 0.23549.
+Nilo CORTAO scores 0.08919, N8AO 0.18412, GTAO 0.21307 and SSAO 0.23549.
 Optimizing one exponent per algorithm on view 1 and applying it to view 2
-gives 0.08983 for the candidate, 0.09033 for N8AO and 0.12716 for CORTAO.
-Treat the first two as effectively tied. Both views were inspected during
+gives 0.08983 for the candidate, 0.09033 for N8AO and 0.09716 for CORTAO.
+Treat the first two as effectively tied. Without that exponent CORTAO is slightly
+ahead of the candidate's 0.09120. Both views were inspected during
 development. The scene does not establish general superiority.
 
 ## Regional experiment
@@ -145,7 +145,7 @@ Use these scores for raw linear accessibility under these settings only.
 | Projected 4 × 8, snapped, .30, unfiltered | .0925 | .1300 | .0555 |
 | Projected 4 × 8, snapped, .30, filtered | .0834 | .1170 | .0231 |
 | Projected 2 × 4, snapped, .30, filtered | .1335 | .2158 | .0336 |
-| CORTAO Nilo 0.6.0 | .1511 | .2077 | .0332 |
+| CORTAO Nilo 0.6.0 | .1016 | .1948 | .0328 |
 | n8ao WebGPU | .1938 | .3870 | .0148 |
 | Spiral SSAO | .2389 | .4739 | .0155 |
 | CPU regional fixed 32 | .0241 | .0327 | .0159 |
@@ -219,6 +219,36 @@ python decide.py
 errors and its p95 frame GPU time (AO, filter or resolve, output) at 2560 × 1440
 is under 1 ms in both runs.
 
+### Software timing, not a gate result
+
+SwiftShader on four CPU threads, 2560 × 1440, 2026-12-24. Cost relative to the
+shipped default in the same round, which took about 3.9 seconds per frame. These
+numbers cannot pass or fail the 1 ms limit.
+
+| Method | Median ratio | Range | Rounds |
+| --- | ---: | ---: | ---: |
+| Shipped default | 1.00 | | 5 |
+| 4 × 8 `Res` | 1.19 | 1.02–1.44 | 5 |
+| Packed | 1.22 | 1.00–1.29 | 5 |
+| 3 × 10 `Res` | 1.23 | .88–1.30 | 5 |
+| 2 × 12 `ResPlane` | 1.39 | 1.17–1.55 | 5 |
+| 3 × 10 `ResPlane` | 1.44 | 1.06–1.67 | 5 |
+| 4 × 8 `ResPlane` | 1.56 | 1.35–1.66 | 5 |
+| 2 × 12 full resolution | 2.80 | 2.29–3.31 | 2 |
+| 3 × 10 full resolution | 3.43 | 2.97–3.88 | 2 |
+| 4 × 8 full resolution | 3.52 | 2.79–4.25 | 2 |
+
+Full resolution costs clearly more than half resolution. By median, no candidate
+is cheaper than the shipped default. The order among the half-resolution variants
+is not settled. The low ends come from one round in which the default itself ran
+slow (4.95 seconds).
+
+The first two rounds ran forward and reversed with five samples each, the other
+three in shuffled order with three. One warm-up each. `hardware.py` rejects
+software adapters, so this used a scratch copy of the lab that accepts one, takes
+fewer samples, and primes the G-buffer offscreen because SwiftShader crashed on the
+canvas.
+
 At radius 1 the original linear estimate is too bright on average (+.0714).
 Changing interval coordinates, slice mass and reduction together cuts error
 44.5% at matched thickness, snapping and filtering. Snapping alone on the
@@ -248,6 +278,17 @@ filtering where enabled. Scene generation, CPU time and readback are excluded.
 Inspect raw samples, median and p95 in out/hardware.json. Check actual GPU,
 driver, timestamp precision and run order before comparing devices. Only
 software rejection was exercised here. Sub-1 ms remains unverified.
+
+CORTAO, n8ao and SSAO are timed on the same frozen depth, with the full-resolution
+settings of the holdout table. Every method has a fixed pass count, and the run stops
+on any other. The spans include CORTAO's depth packing, filter and upsample, and
+n8ao's denoise, accumulation, two target clears and composite. SSAO has no filter
+and runs inside the output pass. CORTAO ships at half resolution with temporal
+accumulation, which is not timed or scored here.
+
+Earlier versions of this file scored CORTAO at .1511 on the holdout and 0.13929 on
+the contact scene. Both were wrong. The lab captured its first frame before three
+had switched the camera to WebGPU depth, and only CORTAO reads the camera that early.
 
 ## Sampling budget sweep
 
