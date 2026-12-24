@@ -167,7 +167,13 @@ globalThis.capture = async (
   pipe.outputColorTransform = false
   const rt = new T.RenderTarget(w, h, { type: T.HalfFloatType, depthBuffer: false })
   renderer.setRenderTarget(rt)
-  if (timing) return measure(renderer.backend.device, () => pipe.render())
+  if (timing)
+    return measure(renderer.backend.device, () => {
+      // AO nodes render once per frame id, and three only advances it on animation
+      // frames. Advance it here, or draws faster than the display skip the AO.
+      renderer._nodes.nodeFrame.update()
+      pipe.render()
+    })
   pipe.render()
   renderer.setRenderTarget(null)
   const data = await renderer.readRenderTargetPixelsAsync(rt, 0, 0, w, h)
