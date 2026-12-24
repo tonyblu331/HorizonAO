@@ -13,10 +13,13 @@ quality remain open. See [findings](EVIDENCE.md#projected-area-and-regional-visi
    variants against the shipped default; timing decides. Start with `coreRes`
    (same pass count as the default) and `coreTwelveResPlane` (same tap count).
    Keep `out/hardware*.json` with GPU, driver, browser and power settings.
+   Still open: a [software run](research/contact/README.md#software-timing-not-a-gate-result)
+   gives relative cost only.
 2. **Run push against redrawn depth maps** on the same GPU, with
    `node research/oracle/gpu/serve.mjs`. The pass rule is fixed in its
    [README](research/oracle/gpu/README.md). Stop the push line on FAIL. Keep the
-   printed table either way.
+   printed table either way. Still open: in software, push missed the error limit
+   at spacing 0.025.
 3. **Compare against other AO at matched quality.** Extend the timing runner to
    CORTAO, n8ao and spiral SSAO before ranking them. Freeze identical inputs,
    account for required packing, reconstruction, filtering and upsampling, and

@@ -32,3 +32,22 @@ few of all rays that an empty answer would pass it, so errors are counted agains
 blocked rays. The page prints the share of all rays too.
 
 `data.bin.gz` holds the scene and reference answers: `../push.cpp export`.
+
+## Software run, no verdict
+
+Run on 2026-12-24 with this page unchanged, in Chromium on SwiftShader, using
+`?quick`. Share of blocked rays each method gets wrong:
+
+| Spacing | Speed | Push | Depth maps 2048 | Depth maps 4096 |
+| ---: | ---: | ---: | ---: | ---: |
+| 0.025 | 1 | 1.800% | 1.916% | 1.080% |
+| 0.025 | 0.25 | 1.859% | 1.909% | 1.065% |
+| 0.0125 | 1 | 0.891% | 2.014% | 1.116% |
+| 0.0125 | 0.25 | 0.911% | 2.032% | 1.136% |
+
+- Push is over its 1% limit at 0.025 and under it at 0.0125. If a physical GPU
+  rasterizes the same way, the rule fails there too.
+- The depth maps are over 1% in all four cases. The rule sets no error limit for
+  them. Finer spacing halves the push error but not theirs.
+- Push took 0.21 to 0.29 of the 2048 depth-map time. This is not evidence about a
+  GPU: three repeats per case, on a CPU, partly while other work was running.
