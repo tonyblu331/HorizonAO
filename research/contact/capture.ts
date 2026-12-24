@@ -34,6 +34,10 @@ const shapes = {
 for (const name of ['core', 'coreTwelve', 'coreStable'])
   for (const suffix of ['Res', 'ResPlane', 'ResSnap', 'ResSnapPlane'])
     shapes[name + suffix] = shapes[name]
+// Render passes per timed frame, output included. Timing stops on any other count.
+// n8ao clears its two accumulation targets every frame. SSAO runs in the output pass.
+const passes = { shipped: 3, packed: 4, packedLinear: 4, vbao: 2, cortao: 6, n8ao: 8, ssao: 1 }
+for (const name in shapes) passes[name] = name.includes('Res') ? 3 : 2
 const renderer = new T.WebGPURenderer({ antialias: false })
 globalThis.ready = renderer.init().then(() => {
   if (!renderer.backend.isWebGPUBackend) throw Error('WebGPU required')
@@ -51,13 +55,16 @@ globalThis.capture = async (
   globalThis.variant = variant
   globalThis.diagnostics = !timing
   const { scene, cam } = test ? holdout(view, w, h) : fixture(view)
+  // Three switches a camera to WebGPU depth when it first draws the scene. CORTAO reads
+  // the projection before that, so its first frame would be wrong.
+  cam.coordinateSystem = renderer.coordinateSystem
+  cam.updateProjectionMatrix()
   const p = pass(scene, cam)
   p.setMRT(mrt({ output, normal: normalView }))
   let depth = p.getTextureNode('depth'),
     normal = p.getTextureNode('normal')
   if (timing) {
-    if (!['vbao', 'shipped', 'packed', 'packedLinear'].includes(variant) && !Object.hasOwn(shapes, variant))
-      throw Error('Unsupported timing variant')
+    if (!Object.hasOwn(passes, variant)) throw Error('Unsupported timing variant')
     const prime = new T.RenderPipeline(renderer, vec4(normal.rgb, 1))
     prime.render()
     depth = texture(p.getTexture('depth'))
@@ -104,16 +111,19 @@ globalThis.capture = async (
       sampleCount: 16,
     })
   else if (variant === 'n8ao') {
-    const n = createN8AOScenePass(scene, cam)
+    // Timing reads the frozen G-buffer. Without a scene pass the port does not draw
+    // the scene again. It rebuilds normals from depth and ignores the ones given.
+    const n = timing ? p : createN8AOScenePass(scene, cam)
+    const input = (name) => (timing ? texture(n.getTexture(name)) : n.getTextureNode(name))
     node = new N8AONode({
       scene,
       camera: cam,
-      scenePassNode: n,
-      beautyNode: n.getTextureNode('output'),
+      scenePassNode: timing ? null : n,
+      beautyNode: input('output'),
       beautyTexture: n.getTexture('output'),
-      depthNode: n.getTextureNode('depth'),
+      depthNode: input('depth'),
       depthTexture: n.getTexture('depth'),
-      normalNode: n.getTextureNode('normal'),
+      normalNode: input('normal'),
       normalTexture: n.getTexture('normal'),
     })
     Object.assign(node.configuration, {
@@ -168,12 +178,16 @@ globalThis.capture = async (
   const rt = new T.RenderTarget(w, h, { type: T.HalfFloatType, depthBuffer: false })
   renderer.setRenderTarget(rt)
   if (timing)
-    return measure(renderer.backend.device, () => {
-      // AO nodes render once per frame id, and three only advances it on animation
-      // frames. Advance it here, or draws faster than the display skip the AO.
-      renderer._nodes.nodeFrame.update()
-      pipe.render()
-    })
+    return measure(
+      renderer.backend.device,
+      () => {
+        // AO nodes render once per frame id, and three only advances it on animation
+        // frames. Advance it here, or draws faster than the display skip the AO.
+        renderer._nodes.nodeFrame.update()
+        pipe.render()
+      },
+      passes[variant],
+    )
   pipe.render()
   renderer.setRenderTarget(null)
   const data = await renderer.readRenderTargetPixelsAsync(rt, 0, 0, w, h)

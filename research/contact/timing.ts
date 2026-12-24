@@ -1,8 +1,8 @@
 // Dedicated benchmark page only. Stamp every render pass of one frame: AO, any
 // resolve or filter passes, and output. Reject ambiguous adapters, compute work
-// and a changing pass graph instead of silently timing part of a frame.
+// and an unexpected pass count instead of silently timing part of a frame.
 const MAX_PASSES = 16
-export async function measure(device, draw) {
+export async function measure(device, draw, passes) {
   const info = device.adapterInfo
   const name = [info?.vendor, info?.architecture, info?.device, info?.description].join(' ').trim()
   if (
@@ -27,7 +27,6 @@ export async function measure(device, draw) {
   const begin = proto.beginRenderPass
   const computePass = proto.beginComputePass
   const ms = []
-  let passes = 0
   try {
     proto.beginComputePass = () => {
       throw Error('Untimed compute pass')
@@ -51,8 +50,7 @@ export async function measure(device, draw) {
       } finally {
         proto.beginRenderPass = begin
       }
-      if (count < 2 || (passes && count !== passes)) throw Error('Unstable pass graph: ' + count)
-      passes = count
+      if (count !== passes) throw Error(`Expected ${passes} passes, got ${count}`)
       const encoder = device.createCommandEncoder()
       encoder.resolveQuerySet(querySet, 0, 2 * count, resolve, 0)
       encoder.copyBufferToBuffer(resolve, 0, read, 0, 16 * count)
