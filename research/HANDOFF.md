@@ -1,6 +1,6 @@
 # Handoff to local work
 
-State of `main` at `096d341` (#33). Everything needed to continue is in the
+State of `main` at `7808b1f` (#36). Everything needed to continue is in the
 repository; nothing depends on the cloud session.
 
 ## Start
@@ -8,7 +8,7 @@ repository; nothing depends on the cloud session.
 ```sh
 git checkout main && git pull
 pnpm install   # pnpm 10.33.2
-pnpm typecheck && pnpm lint && pnpm test   # 410 tests at handoff
+pnpm typecheck && pnpm lint && pnpm test   # 410 tests passed at 096d341
 ```
 
 Project rules are in [AGENTS.md](../AGENTS.md).
@@ -25,12 +25,10 @@ Open the address in Chrome or Edge, press Run, keep the tab in front. The rule
 is in [oracle/gpu/README.md](oracle/gpu/README.md). On PASS, keep going with
 push. On FAIL, record the output and stop. Keep the printed table either way.
 
-On a software GPU, push error was 1.8% of blocked rays at spacing 0.025, over
-the 1% limit, and 0.9% at 0.0125. Coarse vertex snapping is the likely cause,
-and real hardware has not been measured. After the culling moved to the GPU,
-only spacing 0.025 was rerun.
+A software-GPU run gives no verdict. Push was over the 1% error limit at spacing
+0.025 and under it at 0.0125 (table in the same README).
 
-**2. Cost of the AO candidates.** Open `/packed.html` in the demo (`pnpm dev`)
+**2. Cost of the AO candidates.** Relative software costs are in the contact README; hardware timing is open. Open `/packed.html` in the demo (`pnpm dev`)
 to time the default against packed. For every candidate, follow "Deciding" in
 [contact/README.md](contact/README.md). The lab has its own dependencies, and
 its setup is under "Reproduce" (Node 24, Python 3.12, g++).
@@ -40,6 +38,9 @@ its setup is under "Reproduce" (Node 24, Python 3.12, g++).
 - **Shipped default:** unchanged. `VBAOPackedNode` is exported, opt-in (ADR-017).
   It beats the default on its own eight scenes and loses on thin geometry in the
   contact holdout.
+- **Against CORTAO:** earlier CORTAO scores were wrong (#36). Its holdout RMSE is
+  .1016, not .1511: ahead of the shipped default (.1250), level with packed at
+  contrast 1.8 (.0985).
 - **Release:** verdict is `incomplete`
   ([ADR-015](../openspec/adr/ADR-015-release-gap-closure-verdict.md)). Missing
   hardware timing, reference observations and thresholds, pinned captures and a
@@ -47,8 +48,9 @@ its setup is under "Reproduce" (Node 24, Python 3.12, g++).
 - **Transport study:** [oracle/NOTE.md](oracle/NOTE.md) is the summary. It was
   written before the GPU page existed. One synthetic scene, static receivers,
   binary visibility. Novelty of push is unchecked.
-- **Certificates:** the box test is prior work, and the implemented certificate
-  has no time input. Treat it as a dead end unless a new idea changes that.
+- **Certificates:** closed. The box test is prior work, and the oracle run killed
+  the expiry claim: remembering a certificate across frames saves almost nothing
+  ([oracle/README.md](oracle/README.md)).
 
 ## Loose ends on GitHub
 
