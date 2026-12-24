@@ -55,6 +55,10 @@ globalThis.capture = async (
   globalThis.variant = variant
   globalThis.diagnostics = !timing
   const { scene, cam } = test ? holdout(view, w, h) : fixture(view)
+  // Three switches a camera to WebGPU depth when it first draws the scene. CORTAO reads
+  // the projection before that, so its first frame would be wrong.
+  cam.coordinateSystem = renderer.coordinateSystem
+  cam.updateProjectionMatrix()
   const p = pass(scene, cam)
   p.setMRT(mrt({ output, normal: normalView }))
   let depth = p.getTextureNode('depth'),

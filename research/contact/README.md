@@ -48,8 +48,7 @@ nor a decomposition of the estimator error.
 
 Full-resolution WebGPU, no history, linear half-float readback. Nilo
 CORTAO 0.6.0 uses 16 samples, depth-derived normals and its own filter, with
-`temporal` off. Sections of this file other than the two holdout tables were
-measured with 0.4.0 (a23c0b0).
+`temporal` off. The R15-R21 comparison in `bounds/` used 0.4.0 (a23c0b0).
 The unofficial n8ao-webgpu port uses its own matching camera pass, 16
 samples and two denoise iterations. The demo spiral uses 16 samples,
 bias 0.0201 and intensity 1.25. Three GTAO uses 16 samples and scale 1.
@@ -94,10 +93,11 @@ may over-occlude fine objects. The filter weights by normal agreement and
 distance from the receiver plane. Its cost is still unknown. This is a
 sequential ablation, with interactions between changes.
 
-Nilo CORTAO scores 0.13929, N8AO 0.18412, GTAO 0.21307 and SSAO 0.23549.
+Nilo CORTAO scores 0.08919, N8AO 0.18412, GTAO 0.21307 and SSAO 0.23549.
 Optimizing one exponent per algorithm on view 1 and applying it to view 2
-gives 0.08983 for the candidate, 0.09033 for N8AO and 0.12716 for CORTAO.
-Treat the first two as effectively tied. Both views were inspected during
+gives 0.08983 for the candidate, 0.09033 for N8AO and 0.09716 for CORTAO.
+Treat the first two as effectively tied. Without that exponent CORTAO is slightly
+ahead of the candidate's 0.09120. Both views were inspected during
 development. The scene does not establish general superiority.
 
 ## Regional experiment
@@ -145,7 +145,7 @@ Use these scores for raw linear accessibility under these settings only.
 | Projected 4 × 8, snapped, .30, unfiltered | .0925 | .1300 | .0555 |
 | Projected 4 × 8, snapped, .30, filtered | .0834 | .1170 | .0231 |
 | Projected 2 × 4, snapped, .30, filtered | .1335 | .2158 | .0336 |
-| CORTAO Nilo 0.6.0 | .1511 | .2077 | .0332 |
+| CORTAO Nilo 0.6.0 | .1016 | .1948 | .0328 |
 | n8ao WebGPU | .1938 | .3870 | .0148 |
 | Spiral SSAO | .2389 | .4739 | .0155 |
 | CPU regional fixed 32 | .0241 | .0327 | .0159 |
@@ -286,8 +286,9 @@ n8ao's denoise, accumulation, two target clears and composite. SSAO has no filte
 and runs inside the output pass. CORTAO ships at half resolution with temporal
 accumulation, which is not timed or scored here.
 
-Do not rank CORTAO against its scores in this file yet. The lab scores the first
-frame it draws, and CORTAO's first frame is wrong. The timer warms up past it.
+Earlier versions of this file scored CORTAO at .1511 on the holdout and 0.13929 on
+the contact scene. Both were wrong. The lab captured its first frame before three
+had switched the camera to WebGPU depth, and only CORTAO reads the camera that early.
 
 ## Sampling budget sweep
 
