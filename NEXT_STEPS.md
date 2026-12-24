@@ -20,11 +20,11 @@ quality remain open. See [findings](EVIDENCE.md#projected-area-and-regional-visi
    [README](research/oracle/gpu/README.md). Stop the push line on FAIL. Keep the
    printed table either way. Still open: in software, push missed the error limit
    at spacing 0.025.
-3. **Compare against other AO at matched quality.** Extend the timing runner to
-   CORTAO, n8ao and spiral SSAO before ranking them. Freeze identical inputs,
-   account for required packing, reconstruction, filtering and upsampling, and
-   validate pass counts separately per algorithm. Report native and reduced
-   resolution separately. Score on held-out scenes that no candidate was chosen on.
+3. **Compare against other AO at matched quality.** The timing runner covers
+   CORTAO, n8ao and spiral SSAO at full resolution. Before ranking them, rescore
+   CORTAO on a settled frame: the lab scores its first frame, which is wrong.
+   Report native and reduced resolution separately. Score on held-out scenes that
+   no candidate was chosen on.
 4. **Capture motion.** Use the pinned 720p and 1080p scenes and native 1440p
    motion sequences. Test 2 × 12 on disocclusions and thin objects. Compare
    3 × 10 when motion error dominates. Require total GPU AO below 1 ms at 1440p

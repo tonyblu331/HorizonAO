@@ -279,6 +279,16 @@ Inspect raw samples, median and p95 in out/hardware.json. Check actual GPU,
 driver, timestamp precision and run order before comparing devices. Only
 software rejection was exercised here. Sub-1 ms remains unverified.
 
+CORTAO, n8ao and SSAO are timed on the same frozen depth, with the full-resolution
+settings of the holdout table. Every method has a fixed pass count, and the run stops
+on any other. The spans include CORTAO's depth packing, filter and upsample, and
+n8ao's denoise, accumulation, two target clears and composite. SSAO has no filter
+and runs inside the output pass. CORTAO ships at half resolution with temporal
+accumulation, which is not timed or scored here.
+
+Do not rank CORTAO against its scores in this file yet. The lab scores the first
+frame it draws, and CORTAO's first frame is wrong. The timer warms up past it.
+
 ## Sampling budget sweep
 
 Run `bash budget.sh` after installing the pinned lab dependencies above.
