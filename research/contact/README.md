@@ -222,29 +222,55 @@ is under 1 ms in both runs.
 ### Software timing, not a gate result
 
 SwiftShader on four CPU threads, 2560 × 1440, 2026-12-24. Cost relative to the
-shipped default in the same round, which took about 3.9 seconds per frame. These
-numbers cannot pass or fail the 1 ms limit.
+shipped default in the same round. The default's median over all rounds was 4.2
+seconds per frame. These numbers cannot pass or fail the 1 ms limit. Every row has
+five rounds, and the samples are in [software.json](software.json).
 
-| Method | Median ratio | Range | Rounds |
-| --- | ---: | ---: | ---: |
-| Shipped default | 1.00 | | 5 |
-| 4 × 8 `Res` | 1.19 | 1.02–1.44 | 5 |
-| Packed | 1.22 | 1.00–1.29 | 5 |
-| 3 × 10 `Res` | 1.23 | .88–1.30 | 5 |
-| 2 × 12 `ResPlane` | 1.39 | 1.17–1.55 | 5 |
-| 3 × 10 `ResPlane` | 1.44 | 1.06–1.67 | 5 |
-| 4 × 8 `ResPlane` | 1.56 | 1.35–1.66 | 5 |
-| 2 × 12 full resolution | 2.80 | 2.29–3.31 | 2 |
-| 3 × 10 full resolution | 3.43 | 2.97–3.88 | 2 |
-| 4 × 8 full resolution | 3.52 | 2.79–4.25 | 2 |
+| Half resolution | Median ratio | Range |
+| --- | ---: | ---: |
+| 2 × 12 `Res` | .93 | .81–1.24 |
+| 2 × 12 `ResSnap` | 1.08 | .83–1.11 |
+| Packed | 1.13 | 1.06–1.30 |
+| Packed, contrast 1 | 1.14 | 1.03–1.35 |
+| 4 × 8 `Res` | 1.19 | 1.12–1.23 |
+| 2 × 12 `ResPlane` | 1.21 | .98–1.48 |
+| 4 × 8 `ResSnap` | 1.24 | 1.11–1.35 |
+| 3 × 10 `ResSnap` | 1.25 | .87–2.04 |
+| 3 × 10 `Res` | 1.26 | 1.10–1.65 |
+| 2 × 12 `ResSnapPlane` | 1.27 | 1.08–1.56 |
+| 3 × 10 `ResPlane` | 1.41 | 1.37–1.85 |
+| 3 × 10 `ResSnapPlane` | 1.45 | 1.30–1.59 |
+| 4 × 8 `ResSnapPlane` | 1.47 | 1.32–1.68 |
+| 4 × 8 `ResPlane` | 1.51 | 1.35–1.54 |
 
-Full resolution costs clearly more than half resolution. By median, no candidate
-is cheaper than the shipped default. The order among the half-resolution variants
-is not settled. The low ends come from one round in which the default itself ran
-slow (4.95 seconds).
+| Full resolution | Median ratio | Range |
+| --- | ---: | ---: |
+| 2 × 4 `coreLite` | 1.60 | 1.22–1.97 |
+| Adaptive 1 × 8 or 2 × 8 `coreAdaptiveDeep` | 1.62 | 1.42–1.85 |
+| Adaptive 2 × 4 or 4 × 8 `coreAdaptive` | 2.18 | 1.93–2.48 |
+| 2 × 8 `coreDeep` | 2.24 | 1.91–3.49 |
+| 2 × 8 with depth reuse `coreReuse` | 2.39 | 2.08–2.49 |
+| 2 × 10 `coreTen` | 2.56 | 2.05–2.69 |
+| 2 × 12 `coreTwelve` | 2.87 | 2.44–3.14 |
+| Original 4 × 8 `vbao` | 3.33 | 2.88–4.06 |
+| 3 × 10 `coreStable` | 3.67 | 3.22–4.00 |
+| 4 × 8 `core` | 3.76 | 3.72–4.57 |
 
-The first two rounds ran forward and reversed with five samples each, the other
-three in shuffled order with three. One warm-up each. `hardware.py` rejects
+| Other AO, full resolution | Median ratio | Range |
+| --- | ---: | ---: |
+| Spiral SSAO | .34 | .33–.37 |
+| n8ao | 1.07 | 1.06–1.46 |
+| CORTAO 0.6.0 | 1.26 | 1.11–1.52 |
+
+By median, full resolution costs more than half resolution, and 2 × 8 or larger
+costs more than twice the default. SSAO is the only method cheaper than the default
+in every round. The order within the half-resolution table is not settled, and
+neither is whether 2 × 12 `Res` is cheaper than the default: single readings of the
+default ranged from 3.2 to 5.3 seconds.
+
+Round one ran in the order of `hardware.py`, round two in reverse and the other three
+shuffled. Each reading is the median of three samples after one warm-up. The default
+was read three times per round, and the ratios use the median. `hardware.py` rejects
 software adapters, so this used a scratch copy of the lab that accepts one, takes
 fewer samples, and primes the G-buffer offscreen because SwiftShader crashed on the
 canvas.
