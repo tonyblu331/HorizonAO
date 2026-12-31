@@ -63,7 +63,7 @@ import {
 import { getSharedVbaoNoiseTexture } from './vbaoNoise'
 import { clampResolutionScale, type SampleableNode } from './vbaoUtils'
 
-const receiverConfidenceQuadMesh = new QuadMesh()
+const receiverConfidenceQuadMesh = new QuadMesh(new NodeMaterial())
 const receiverConfidenceSize = new Vector2()
 
 export interface VBAOReceiverConfidenceNodeOptions {

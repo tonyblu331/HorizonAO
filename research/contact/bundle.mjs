@@ -112,14 +112,6 @@ await build({
             "const y = globalThis.variant==='signed'?dot(D,Vbasis):max(dot(D, Vbasis), float(1e-5))",
           ),
         }))
-        b.onLoad({ filter: /aoPipelines\.ts$/ }, (a) => ({
-          loader: 'ts',
-          contents: replace(
-            fs.readFileSync(a.path, 'utf8'),
-            'function createSsaoScalar(',
-            'export function createSsaoScalar(',
-          ),
-        }))
         b.onResolve({ filter: /^@horizonao\/core$/ }, () => ({
           path: path.resolve(core + 'VBAONode.ts'),
         }))

@@ -1,5 +1,6 @@
 import {
   NodeUpdateType,
+  NodeMaterial,
   QuadMesh,
   Vector2,
   type Camera,
@@ -31,7 +32,7 @@ import { computeVbaoBilateralGeometryWeight } from './vbaoBilateralWeight'
 import { VBAOEffectPass } from './VBAOEffectPass'
 import { type Node, type SampleableNode } from './vbaoUtils'
 
-const resolveQuadMesh = new QuadMesh()
+const resolveQuadMesh = new QuadMesh(new NodeMaterial())
 const resolveSize = new Vector2()
 
 /**

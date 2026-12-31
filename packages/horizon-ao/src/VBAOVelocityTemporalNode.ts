@@ -108,7 +108,7 @@ export interface VBAOVelocityTemporalTargetInventory {
   }
 }
 
-const velocityTemporalQuadMesh = new QuadMesh()
+const velocityTemporalQuadMesh = new QuadMesh(new NodeMaterial())
 const velocityTemporalSize = new Vector2()
 
 function clampFinite(value: number, fallback: number, minValue: number, maxValue: number): number {
