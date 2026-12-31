@@ -36,14 +36,18 @@ its setup is under "Reproduce" (Node 24, Python 3.12, g++).
 ## Where things stand
 
 - **Shipped default:** unchanged. `VBAOPackedNode` is exported, opt-in (ADR-017).
-  It beats the default on its own eight scenes and loses on thin geometry in the
-  contact holdout.
+  It beats the default on its own eight scenes and, since the thin-object fix, on
+  the contact holdout.
 - **Fresh scenes:** scored on eight generated scenes that no candidate was chosen on
   ([result](contact/README.md#fresh-scenes)). The half-resolution candidates hold up.
   Packed holds up at contrast 1 and fails on thin objects at its default 1.8.
+- **Packed thin objects:** fixed at contrast 1 by storing normals for the blend, and
+  confirmed on unseen scenes with slats
+  ([result](contact/README.md#packed-thin-object-fix)). It costs about 12% more
+  software frame time, so time it on hardware against the `Res` candidates.
 - **Against CORTAO:** earlier CORTAO scores were wrong (#36). Its holdout RMSE is
   .1016, not .1511: ahead of the shipped default (.1250), level with packed at
-  contrast 1.8 (.0985).
+  contrast 1.8 (.0939).
 - **Release:** verdict is `incomplete`
   ([ADR-015](../openspec/adr/ADR-015-release-gap-closure-verdict.md)). Missing
   hardware timing, reference observations and thresholds, pinned captures and a

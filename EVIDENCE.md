@@ -4379,5 +4379,6 @@ GPU gates deferred to `sdd-verify` phase. REJECT triggers: visual regression, ti
 | default | 0.1715 | 0.2357 | 0.2296 | 0.0548 | 6.22 MB |
 | default + projected-area kernel | 0.1542 | 0.1631 | 0.1978 | 0.0556 | 6.22 MB |
 | packed | 0.1106 | 0.1376 | 0.1730 | 0.0156 | 5.18 MB |
+| packed, normals in the blend (2026-12-31) | 0.1107 | 0.1306 | 0.1698 | 0.0162 | 5.70 MB |
 
 Run on a software GPU (SwiftShader), so there is no valid timing yet. GPU timing and pinned-camera captures are **PENDING**.

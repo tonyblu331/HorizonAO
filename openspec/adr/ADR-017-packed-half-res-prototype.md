@@ -14,15 +14,15 @@ Add `VBAOPackedNode` beside `VBAONode`.
 
 1. Pack 16 half-res depths into one RGBA32Uint texel.
 2. Trace 2 slices x 12 steps per half-res pixel, rotated over a 4x4 block. That is 48 samples, the same as 3x8.
-3. Blend the 16 rotations at full res, held to each pixel's own plane.
+3. Blend the 16 rotations at full res, held to each pixel's own plane and facing. The trace pass writes 16 normals of 8 bits into a second RGBA32Uint texel for this.
 
 ## Memory
 
 | Output | Default | Packed |
 | --- | ---: | ---: |
-| 1280x720 | 2.76 MB | 2.30 MB |
-| 1920x1080 | 6.22 MB | 5.18 MB |
-| 2560x1440 | 11.06 MB | 9.22 MB |
+| 1280x720 | 2.76 MB | 2.53 MB |
+| 1920x1080 | 6.22 MB | 5.70 MB |
+| 2560x1440 | 11.06 MB | 10.14 MB |
 
 Both include the R16F final texture. A unit test fails if packed ever reaches the default.
 
@@ -32,6 +32,8 @@ Both include the R16F final texture. A unit test fails if packed ever reaches th
 - Perspective cameras only.
 - Uses the projected-area kernel, so the look differs from the default at equal settings.
 - Each packed read is 128 bits against 32 for a depth read.
+- Normals in the blend cost 4 bytes per 16 full-res pixels and about 12% of software frame time. Without them, faces of thin slats bleed into each other. See `research/contact`.
+- Contrast 1.8, the shared default, still loses to `VBAONode` on thin objects in one scene set. Contrast 1 does not.
 - Thin rails can leave faint repeated lines in their shadow.
 - Sets `isDataTexture` on two render targets, because three r184 binds integer textures only for data textures.
 
@@ -41,6 +43,7 @@ Both include the R16F final texture. A unit test fails if packed ever reaches th
 | --- | --- |
 | Real shader beats default on ray-traced scenes | PASS, see `research/packed-ao` |
 | Real shader beats default with the projected-area kernel | PASS, same place |
+| Thin objects beat default on unseen scenes, contrast 1 | PASS, see `research/contact` |
 | Less memory than default | PASS |
 | GPU time at 1080p on real hardware | **PENDING**, `/packed.html` |
 | Museum, Sponza and City captures | **PENDING** |
