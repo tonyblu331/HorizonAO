@@ -33,6 +33,7 @@ import {
   min,
   outputStruct,
   passTexture,
+  property,
   reference,
   screenCoordinate,
   shiftRight,
@@ -57,6 +58,7 @@ import {
   vbaoPackedResolveFn,
   vbaoPackedTraceFn,
   vbaoTileDepthEncodeFn,
+  vbaoTileNormalEncodeFn,
 } from './vbaoPackedKernel'
 import { type Node, type SampleableNode } from './vbaoUtils'
 
@@ -66,7 +68,7 @@ const drawingSize = new Vector2()
 /** Bytes held by the packed path at one output size. The final AO texture is included. */
 export function estimateVbaoPackedBytes(width: number, height: number): number {
   const tiles = Math.ceil(width / VBAO_TILE_SPAN) * Math.ceil(height / VBAO_TILE_SPAN)
-  return tiles * 16 * 2 + width * height * 2
+  return tiles * 16 * 3 + width * height * 2
 }
 
 /** Bytes held by the default half-res path: RG16F raw plus the R16F full-res resolve. */
@@ -74,7 +76,7 @@ export function estimateVbaoDefaultBytes(width: number, height: number): number 
   return Math.round(width / 2) * Math.round(height / 2) * 4 + width * height * 2
 }
 
-function createTileTarget(name: string): RenderTarget {
+function createTileTarget(...names: string[]): RenderTarget {
   const target = new RenderTarget(1, 1, {
     depthBuffer: false,
     format: RGBAIntegerFormat,
@@ -82,11 +84,14 @@ function createTileTarget(name: string): RenderTarget {
     magFilter: NearestFilter,
     minFilter: NearestFilter,
     generateMipmaps: false,
+    count: names.length,
   })
-  target.texture.name = name
-  target.texture.colorSpace = NoColorSpace
-  // three r184 binds integer textures as `texture_2d<u32>` only when this flag is set.
-  ;(target.texture as unknown as { isDataTexture: boolean }).isDataTexture = true
+  target.textures.forEach((tile, i) => {
+    tile.name = names[i] as string
+    tile.colorSpace = NoColorSpace
+    // three r184 binds integer textures as `texture_2d<u32>` only when this flag is set.
+    ;(tile as unknown as { isDataTexture: boolean }).isDataTexture = true
+  })
   return target
 }
 
@@ -97,7 +102,8 @@ function createTileTarget(name: string): RenderTarget {
  * default 3x8 path. What changes is the layout:
  *
  * 1. pack: 16 half-res depths go into one RGBA32Uint texel
- * 2. trace: 2 slices x 12 steps, rotated over a 4x4 block, 16 AO bytes per texel
+ * 2. trace: 2 slices x 12 steps, rotated over a 4x4 block, 16 AO bytes per texel,
+ *    and 16 normals of 8 bits in a second one
  * 3. resolve: a depth and normal aware blend that brings the rotations together
  *
  * It holds less memory than the default path and keeps no history. It has no
@@ -127,7 +133,7 @@ export class VBAOPackedNode extends TempNode<'float'> {
   private readonly cameraFar
 
   private readonly depthTiles = createTileTarget('VBAO.Packed.Depth')
-  private readonly aoTiles = createTileTarget('VBAO.Packed.Trace')
+  private readonly aoTiles = createTileTarget('VBAO.Packed.Trace', 'VBAO.Packed.Normal')
   private readonly output = new RenderTarget(1, 1, {
     depthBuffer: false,
     format: RedFormat,
@@ -210,7 +216,8 @@ export class VBAOPackedNode extends TempNode<'float'> {
   setup(builder: any): TextureNode {
     const fullSize = this.fullSize as any
     const tilesDepth = texture(this.depthTiles.texture) as any
-    const tilesAo = texture(this.aoTiles.texture) as any
+    const tilesAo = texture(this.aoTiles.textures[0]) as any
+    const tilesNormal = texture(this.aoTiles.textures[1]) as any
 
     const sampleDepth = (uvCoord: any) => {
       const d = (this.depthNode as any).sample(uvCoord).r
@@ -257,9 +264,11 @@ export class VBAOPackedNode extends TempNode<'float'> {
       })(),
     )
 
+    const packedNormal = property('uvec4', 'vbaoPackedNormal') as any
     this.traceMaterial.fragmentNode = (outputStruct as any)(
       (Fn as any)(() => {
         const packed = uvec4(0).toVar('vbaoPackedAo') as any
+        packedNormal.assign(uvec4(0))
         const baseThickness = min(
           this.thickness,
           this.radius.mul(float(VBAO_CONTACT_THICKNESS_RADIUS_RATIO)),
@@ -270,13 +279,19 @@ export class VBAOPackedNode extends TempNode<'float'> {
           const p = pixelUv(pixel).toVar('vbaoTraceUv')
           const depth = sampleDepth(p).toVar('vbaoTraceDepth')
           const access = float(1).toVar('vbaoTraceAccess')
+          const word = shiftRight(i, uint(2))
+          const shift = uint(bitAnd(i, int(3))).mul(uint(8))
           If(depth.lessThan(float(1)), () => {
+            const N = (this.normalNode as any).sample(p).rgb.normalize().toVar('vbaoTraceNormal')
+            packedNormal
+              .element(word)
+              .addAssign((vbaoTileNormalEncodeFn as any)({ n: N }).shiftLeft(shift))
             const raw = (vbaoPackedTraceFn as any)({
               tiles: tilesDepth,
               halfPixel: half,
               pixel,
               P: viewPosition(p, depth),
-              N: (this.normalNode as any).sample(p).rgb.normalize(),
+              N,
               fullSize,
               proj: this.projection,
               radius: this.radius,
@@ -287,12 +302,11 @@ export class VBAOPackedNode extends TempNode<'float'> {
             )
           })
           const byte = uint(floor(access.clamp(0, 1).mul(255).add(0.5)))
-          packed
-            .element(shiftRight(i, uint(2)))
-            .addAssign(byte.shiftLeft(uint(bitAnd(i, int(3))).mul(uint(8))))
+          packed.element(word).addAssign(byte.shiftLeft(shift))
         })
         return packed
       })(),
+      packedNormal,
     )
 
     this.resolveMaterial.fragmentNode = (Fn as any)(() => {
@@ -305,6 +319,7 @@ export class VBAOPackedNode extends TempNode<'float'> {
           (vbaoPackedResolveFn as any)({
             depthTiles: tilesDepth,
             aoTiles: tilesAo,
+            normalTiles: tilesNormal,
             pixel: floor(screenCoordinate.xy),
             P: viewPosition(p, depth),
             N: normal.div(max(dot(normal, normal).sqrt(), float(1e-6))),

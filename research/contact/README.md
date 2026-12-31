@@ -260,6 +260,19 @@ between the two reference sets is .0049. These seeds are now seen: draw new ones
 with `SEEDS="..." bash fresh.sh` to test a design changed because of this table.
 Nothing here is a cost result.
 
+## Packed thin-object fix
+
+Packed missed the default on the louvers because its full-resolution blend tested
+only the distance to the pixel's plane. Faces of slats thinner than that tolerance
+were averaged together. The trace pass now also stores each normal in 8 bits, and
+the blend skips pixels that face another way.
+
+The louver scene and seeds 101 to 108 were used to find this, so they cannot confirm
+it. Rule, written before scoring: on seeds 201 to 208, which add slats, packed at
+contrast 1 must beat the shipped default on all three errors, and its thin-object
+error must be lower than without the normal test. Seeds 290 to 293 were only used to
+look at the reference image.
+
 ## Deciding
 
 After `holdout.sh`, run on a physical GPU:
