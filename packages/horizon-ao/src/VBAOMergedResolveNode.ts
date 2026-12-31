@@ -1,5 +1,6 @@
 import {
   NodeUpdateType,
+  NodeMaterial,
   QuadMesh,
   Vector2,
   type Camera,
@@ -280,5 +281,5 @@ export class VBAOMergedResolveNode extends VBAOEffectPass {
   }
 }
 
-const mergedResolveQuadMesh = new QuadMesh()
+const mergedResolveQuadMesh = new QuadMesh(new NodeMaterial())
 const mergedResolveSize = new Vector2()

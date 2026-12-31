@@ -62,7 +62,7 @@ import {
 } from './vbaoPackedKernel'
 import { type Node, type SampleableNode } from './vbaoUtils'
 
-const quadMesh = new QuadMesh()
+const quadMesh = new QuadMesh(new NodeMaterial())
 const drawingSize = new Vector2()
 
 /** Bytes held by the packed path at one output size. The final AO texture is included. */

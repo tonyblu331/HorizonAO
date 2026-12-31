@@ -34,16 +34,19 @@ importers:
         version: link:../../packages/horizon-ao
       '@react-three/drei':
         specifier: 10.7.7
-        version: 10.7.7(@react-three/fiber@9.6.1(@types/react@19.2.14)(react-dom@19.2.6(react@19.2.6))(react@19.2.6)(three@0.184.0))(@types/react@19.2.14)(@types/three@0.184.1)(react-dom@19.2.6(react@19.2.6))(react@19.2.6)(three@0.184.0)
+        version: 10.7.7(@react-three/fiber@9.6.1(@types/react@19.2.14)(react-dom@19.2.6(react@19.2.6))(react@19.2.6)(three@0.187.0))(@types/react@19.2.14)(@types/three@0.187.0)(react-dom@19.2.6(react@19.2.6))(react@19.2.6)(three@0.187.0)
       '@react-three/fiber':
         specifier: 9.6.1
-        version: 9.6.1(@types/react@19.2.14)(react-dom@19.2.6(react@19.2.6))(react@19.2.6)(three@0.184.0)
+        version: 9.6.1(@types/react@19.2.14)(react-dom@19.2.6(react@19.2.6))(react@19.2.6)(three@0.187.0)
       '@tanstack/react-router':
         specifier: 1.170.3
         version: 1.170.3(react-dom@19.2.6(react@19.2.6))(react@19.2.6)
+      cortao.js:
+        specifier: https://codeload.github.com/nilo-technologies/cortao.js/tar.gz/c770cf3a6232e47335b3dcebdfe430786a79b10c
+        version: https://codeload.github.com/nilo-technologies/cortao.js/tar.gz/c770cf3a6232e47335b3dcebdfe430786a79b10c(three@0.187.0)
       n8ao-webgpu:
         specifier: 0.1.0
-        version: 0.1.0(three@0.184.0)
+        version: 0.1.0(three@0.187.0)
       react:
         specifier: 19.2.6
         version: 19.2.6
@@ -51,11 +54,11 @@ importers:
         specifier: 19.2.6
         version: 19.2.6(react@19.2.6)
       three:
-        specifier: 0.184.0
-        version: 0.184.0
+        specifier: 0.187.0
+        version: 0.187.0
       threejs-debug-view:
         specifier: 0.2.15
-        version: 0.2.15(@react-three/drei@10.7.7(@react-three/fiber@9.6.1(@types/react@19.2.14)(react-dom@19.2.6(react@19.2.6))(react@19.2.6)(three@0.184.0))(@types/react@19.2.14)(@types/three@0.184.1)(react-dom@19.2.6(react@19.2.6))(react@19.2.6)(three@0.184.0))(@react-three/fiber@9.6.1(@types/react@19.2.14)(react-dom@19.2.6(react@19.2.6))(react@19.2.6)(three@0.184.0))(react-dom@19.2.6(react@19.2.6))(react@19.2.6)(three@0.184.0)
+        version: 0.2.15(@react-three/drei@10.7.7(@react-three/fiber@9.6.1(@types/react@19.2.14)(react-dom@19.2.6(react@19.2.6))(react@19.2.6)(three@0.187.0))(@types/react@19.2.14)(@types/three@0.187.0)(react-dom@19.2.6(react@19.2.6))(react@19.2.6)(three@0.187.0))(@react-three/fiber@9.6.1(@types/react@19.2.14)(react-dom@19.2.6(react@19.2.6))(react@19.2.6)(three@0.187.0))(react-dom@19.2.6(react@19.2.6))(react@19.2.6)(three@0.187.0)
     devDependencies:
       '@playwright/test':
         specifier: 1.60.0
@@ -67,8 +70,8 @@ importers:
         specifier: 19.2.3
         version: 19.2.3(@types/react@19.2.14)
       '@types/three':
-        specifier: 0.184.1
-        version: 0.184.1
+        specifier: 0.187.0
+        version: 0.187.0
       '@vitejs/plugin-react':
         specifier: 6.4.0
         version: 6.4.0(@rolldown/plugin-babel@0.2.3(@babel/core@7.29.0)(@babel/runtime@7.29.2)(rolldown@1.5.1)(vite@8.4.5(@types/node@25.8.0)(jiti@2.7.0)))(babel-plugin-react-compiler@1.0.0)(oxc-transform-react@0.164.0)(vite@8.4.5(@types/node@25.8.0)(jiti@2.7.0))
@@ -80,14 +83,13 @@ importers:
         version: 8.4.5(@types/node@25.8.0)(jiti@2.7.0)
 
   packages/horizon-ao:
-    dependencies:
-      three:
-        specifier: '>=0.184.0'
-        version: 0.184.0
     devDependencies:
       '@types/three':
-        specifier: 0.184.1
-        version: 0.184.1
+        specifier: 0.187.0
+        version: 0.187.0
+      three:
+        specifier: 0.187.0
+        version: 0.187.0
       tsdown:
         specifier: 0.23.11
         version: 0.23.11(tsrs@7.1.0)(typescript@7.1.2)
@@ -845,8 +847,8 @@ packages:
   '@types/stats.js@0.17.4':
     resolution: {integrity: sha512-jIBvWWShCvlBqBNIZt0KAshWpvSjhkwkEu4ZUcASoAvhmrgAUI2t1dXrjSL4xXVLB4FznPrIsX3nKXFl/Dt4vA==}
 
-  '@types/three@0.184.1':
-    resolution: {integrity: sha512-6q4VdiqVsrTRqmk62/BnlcAvIrnDM0zf2ZDVKI5kZiniWrSaOHaQzmbp+BNzoggc/8tgW412pL//wZIxu2PPTA==}
+  '@types/three@0.187.0':
+    resolution: {integrity: sha512-v+vKNarUtk4n2QRZ4+CN5ygMM0ARUjXjIQl0R/unMUfmStFeVqGbgqarbrpoGTXRZoulSH16ePrVJVxPJEbMUA==}
 
   '@types/webxr@0.5.24':
     resolution: {integrity: sha512-h8fgEd/DpoS9CBrjEQXR+dIDraopAEfu4wYVNY2tEPwk60stPWhvZMf4Foo5FakuQ7HFZoa8WceaWFervK2Ovg==}
@@ -1108,6 +1110,12 @@ packages:
 
   cookie-es@3.1.1:
     resolution: {integrity: sha512-UaXxwISYJPTr9hwQxMFYZ7kNhSXboMXP+Z3TRX6f1/NyaGPfuNUZOWP1pUEb75B2HjfklIYLVRfWiFZJyC6Npg==}
+
+  cortao.js@https://codeload.github.com/nilo-technologies/cortao.js/tar.gz/c770cf3a6232e47335b3dcebdfe430786a79b10c:
+    resolution: {tarball: https://codeload.github.com/nilo-technologies/cortao.js/tar.gz/c770cf3a6232e47335b3dcebdfe430786a79b10c}
+    version: 0.6.0
+    peerDependencies:
+      three: '>=0.187.0'
 
   cross-env@7.0.3:
     resolution: {integrity: sha512-+/HKd6EgcQCJGh2PSjZuUitQBQynKor4wrFbRg4DtAgS1aWO+gU52xpH7M9ScGgXSYmAVS9bIJ8EzuaGw0oNAw==}
@@ -1562,8 +1570,8 @@ packages:
     peerDependencies:
       three: '>=0.128.0'
 
-  three@0.184.0:
-    resolution: {integrity: sha512-wtTRjG92pM5eUg/KuUnHsqSAlPM296brTOcLgMRqEeylYTh/CdtvKUvCyyCQTzFuStieWxvZb8mVTMvdPyUpxg==}
+  three@0.187.0:
+    resolution: {integrity: sha512-Qiu7R+Cmh8CstZsY1uJOSWnVlfo7ZtNLV7mF8Jltk3LB3AtDu9cRZlcnRKkAk8Y4z6KKw35z7Y7Urd7jWY8etA==}
 
   threejs-debug-view@0.2.15:
     resolution: {integrity: sha512-tCQ+No2y6WfGhLHBfV9DTpSQnSBeMe04NrSaZRzzCBMw4Qmxg86Ia/D4nXzU+QjDdWXJXkYsWbzhhhTvneR1Kw==}
@@ -1993,10 +2001,10 @@ snapshots:
 
   '@mediapipe/tasks-vision@0.10.17': {}
 
-  '@monogrid/gainmap-js@3.4.0(three@0.184.0)':
+  '@monogrid/gainmap-js@3.4.0(three@0.187.0)':
     dependencies:
       promise-worker-transferable: 1.0.4
-      three: 0.184.0
+      three: 0.187.0
 
   '@oxc-project/types@0.163.0': {}
 
@@ -2179,28 +2187,28 @@ snapshots:
     dependencies:
       quansync: 1.0.0
 
-  '@react-three/drei@10.7.7(@react-three/fiber@9.6.1(@types/react@19.2.14)(react-dom@19.2.6(react@19.2.6))(react@19.2.6)(three@0.184.0))(@types/react@19.2.14)(@types/three@0.184.1)(react-dom@19.2.6(react@19.2.6))(react@19.2.6)(three@0.184.0)':
+  '@react-three/drei@10.7.7(@react-three/fiber@9.6.1(@types/react@19.2.14)(react-dom@19.2.6(react@19.2.6))(react@19.2.6)(three@0.187.0))(@types/react@19.2.14)(@types/three@0.187.0)(react-dom@19.2.6(react@19.2.6))(react@19.2.6)(three@0.187.0)':
     dependencies:
       '@babel/runtime': 7.29.2
       '@mediapipe/tasks-vision': 0.10.17
-      '@monogrid/gainmap-js': 3.4.0(three@0.184.0)
-      '@react-three/fiber': 9.6.1(@types/react@19.2.14)(react-dom@19.2.6(react@19.2.6))(react@19.2.6)(three@0.184.0)
+      '@monogrid/gainmap-js': 3.4.0(three@0.187.0)
+      '@react-three/fiber': 9.6.1(@types/react@19.2.14)(react-dom@19.2.6(react@19.2.6))(react@19.2.6)(three@0.187.0)
       '@use-gesture/react': 10.3.1(react@19.2.6)
-      camera-controls: 3.1.2(three@0.184.0)
+      camera-controls: 3.1.2(three@0.187.0)
       cross-env: 7.0.3
       detect-gpu: 5.0.70
       glsl-noise: 0.0.0
       hls.js: 1.6.16
-      maath: 0.10.8(@types/three@0.184.1)(three@0.184.0)
-      meshline: 3.3.1(three@0.184.0)
+      maath: 0.10.8(@types/three@0.187.0)(three@0.187.0)
+      meshline: 3.3.1(three@0.187.0)
       react: 19.2.6
-      stats-gl: 2.4.2(@types/three@0.184.1)(three@0.184.0)
+      stats-gl: 2.4.2(@types/three@0.187.0)(three@0.187.0)
       stats.js: 0.17.0
       suspend-react: 0.1.3(react@19.2.6)
-      three: 0.184.0
-      three-mesh-bvh: 0.8.3(three@0.184.0)
-      three-stdlib: 2.36.1(three@0.184.0)
-      troika-three-text: 0.52.4(three@0.184.0)
+      three: 0.187.0
+      three-mesh-bvh: 0.8.3(three@0.187.0)
+      three-stdlib: 2.36.1(three@0.187.0)
+      troika-three-text: 0.52.4(three@0.187.0)
       tunnel-rat: 0.1.2(@types/react@19.2.14)(react@19.2.6)
       use-sync-external-store: 1.6.0(react@19.2.6)
       utility-types: 3.11.0
@@ -2212,7 +2220,7 @@ snapshots:
       - '@types/three'
       - immer
 
-  '@react-three/fiber@9.6.1(@types/react@19.2.14)(react-dom@19.2.6(react@19.2.6))(react@19.2.6)(three@0.184.0)':
+  '@react-three/fiber@9.6.1(@types/react@19.2.14)(react-dom@19.2.6(react@19.2.6))(react@19.2.6)(three@0.187.0)':
     dependencies:
       '@babel/runtime': 7.29.2
       '@types/webxr': 0.5.24
@@ -2223,7 +2231,7 @@ snapshots:
       react-use-measure: 2.1.7(react-dom@19.2.6(react@19.2.6))(react@19.2.6)
       scheduler: 0.27.0
       suspend-react: 0.1.3(react@19.2.6)
-      three: 0.184.0
+      three: 0.187.0
       use-sync-external-store: 1.6.0(react@19.2.6)
       zustand: 5.0.13(@types/react@19.2.14)(react@19.2.6)(use-sync-external-store@1.6.0(react@19.2.6))
     optionalDependencies:
@@ -2382,7 +2390,7 @@ snapshots:
 
   '@types/stats.js@0.17.4': {}
 
-  '@types/three@0.184.1':
+  '@types/three@0.187.0':
     dependencies:
       '@dimforge/rapier3d-compat': 0.12.0
       '@tweenjs/tween.js': 23.1.3
@@ -2563,9 +2571,9 @@ snapshots:
 
   cac@7.1.1: {}
 
-  camera-controls@3.1.2(three@0.184.0):
+  camera-controls@3.1.2(three@0.187.0):
     dependencies:
-      three: 0.184.0
+      three: 0.187.0
 
   caniuse-lite@1.0.30001793:
     optional: true
@@ -2575,6 +2583,10 @@ snapshots:
   convert-source-map@2.0.0: {}
 
   cookie-es@3.1.1: {}
+
+  cortao.js@https://codeload.github.com/nilo-technologies/cortao.js/tar.gz/c770cf3a6232e47335b3dcebdfe430786a79b10c(three@0.187.0):
+    dependencies:
+      three: 0.187.0
 
   cross-env@7.0.3:
     dependencies:
@@ -2739,27 +2751,27 @@ snapshots:
       yallist: 3.1.1
     optional: true
 
-  maath@0.10.8(@types/three@0.184.1)(three@0.184.0):
+  maath@0.10.8(@types/three@0.187.0)(three@0.187.0):
     dependencies:
-      '@types/three': 0.184.1
-      three: 0.184.0
+      '@types/three': 0.187.0
+      three: 0.187.0
 
   magic-string@0.30.21:
     dependencies:
       '@jridgewell/sourcemap-codec': 1.5.5
 
-  meshline@3.3.1(three@0.184.0):
+  meshline@3.3.1(three@0.187.0):
     dependencies:
-      three: 0.184.0
+      three: 0.187.0
 
   meshoptimizer@1.1.1: {}
 
   ms@2.1.3:
     optional: true
 
-  n8ao-webgpu@0.1.0(three@0.184.0):
+  n8ao-webgpu@0.1.0(three@0.187.0):
     dependencies:
-      three: 0.184.0
+      three: 0.187.0
 
   nanoid@3.3.20: {}
 
@@ -2948,10 +2960,10 @@ snapshots:
 
   stackback@0.0.2: {}
 
-  stats-gl@2.4.2(@types/three@0.184.1)(three@0.184.0):
+  stats-gl@2.4.2(@types/three@0.187.0)(three@0.187.0):
     dependencies:
-      '@types/three': 0.184.1
-      three: 0.184.0
+      '@types/three': 0.187.0
+      three: 0.187.0
 
   stats.js@0.17.0: {}
 
@@ -2961,11 +2973,11 @@ snapshots:
     dependencies:
       react: 19.2.6
 
-  three-mesh-bvh@0.8.3(three@0.184.0):
+  three-mesh-bvh@0.8.3(three@0.187.0):
     dependencies:
-      three: 0.184.0
+      three: 0.187.0
 
-  three-stdlib@2.36.1(three@0.184.0):
+  three-stdlib@2.36.1(three@0.187.0):
     dependencies:
       '@types/draco3d': 1.4.10
       '@types/offscreencanvas': 2019.7.3
@@ -2973,16 +2985,16 @@ snapshots:
       draco3d: 1.5.7
       fflate: 0.6.10
       potpack: 1.0.2
-      three: 0.184.0
+      three: 0.187.0
 
-  three@0.184.0: {}
+  three@0.187.0: {}
 
-  threejs-debug-view@0.2.15(@react-three/drei@10.7.7(@react-three/fiber@9.6.1(@types/react@19.2.14)(react-dom@19.2.6(react@19.2.6))(react@19.2.6)(three@0.184.0))(@types/react@19.2.14)(@types/three@0.184.1)(react-dom@19.2.6(react@19.2.6))(react@19.2.6)(three@0.184.0))(@react-three/fiber@9.6.1(@types/react@19.2.14)(react-dom@19.2.6(react@19.2.6))(react@19.2.6)(three@0.184.0))(react-dom@19.2.6(react@19.2.6))(react@19.2.6)(three@0.184.0):
+  threejs-debug-view@0.2.15(@react-three/drei@10.7.7(@react-three/fiber@9.6.1(@types/react@19.2.14)(react-dom@19.2.6(react@19.2.6))(react@19.2.6)(three@0.187.0))(@types/react@19.2.14)(@types/three@0.187.0)(react-dom@19.2.6(react@19.2.6))(react@19.2.6)(three@0.187.0))(@react-three/fiber@9.6.1(@types/react@19.2.14)(react-dom@19.2.6(react@19.2.6))(react@19.2.6)(three@0.187.0))(react-dom@19.2.6(react@19.2.6))(react@19.2.6)(three@0.187.0):
     dependencies:
-      three: 0.184.0
+      three: 0.187.0
     optionalDependencies:
-      '@react-three/drei': 10.7.7(@react-three/fiber@9.6.1(@types/react@19.2.14)(react-dom@19.2.6(react@19.2.6))(react@19.2.6)(three@0.184.0))(@types/react@19.2.14)(@types/three@0.184.1)(react-dom@19.2.6(react@19.2.6))(react@19.2.6)(three@0.184.0)
-      '@react-three/fiber': 9.6.1(@types/react@19.2.14)(react-dom@19.2.6(react@19.2.6))(react@19.2.6)(three@0.184.0)
+      '@react-three/drei': 10.7.7(@react-three/fiber@9.6.1(@types/react@19.2.14)(react-dom@19.2.6(react@19.2.6))(react@19.2.6)(three@0.187.0))(@types/react@19.2.14)(@types/three@0.187.0)(react-dom@19.2.6(react@19.2.6))(react@19.2.6)(three@0.187.0)
+      '@react-three/fiber': 9.6.1(@types/react@19.2.14)(react-dom@19.2.6(react@19.2.6))(react@19.2.6)(three@0.187.0)
       react: 19.2.6
       react-dom: 19.2.6(react@19.2.6)
 
@@ -3008,17 +3020,17 @@ snapshots:
 
   tinyrainbow@3.1.0: {}
 
-  troika-three-text@0.52.4(three@0.184.0):
+  troika-three-text@0.52.4(three@0.187.0):
     dependencies:
       bidi-js: 1.0.3
-      three: 0.184.0
-      troika-three-utils: 0.52.4(three@0.184.0)
+      three: 0.187.0
+      troika-three-utils: 0.52.4(three@0.187.0)
       troika-worker-utils: 0.52.0
       webgl-sdf-generator: 1.1.1
 
-  troika-three-utils@0.52.4(three@0.184.0):
+  troika-three-utils@0.52.4(three@0.187.0):
     dependencies:
-      three: 0.184.0
+      three: 0.187.0
 
   troika-worker-utils@0.52.0: {}
 

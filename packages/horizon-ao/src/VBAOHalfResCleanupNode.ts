@@ -1,5 +1,6 @@
 import {
   NodeUpdateType,
+  NodeMaterial,
   QuadMesh,
   Vector2,
   type Camera,
@@ -45,7 +46,7 @@ const HALF_RES_CLEANUP_OFFSETS = Object.freeze([
   [1, 1, 0.707],
 ] as const)
 
-const halfResCleanupQuadMesh = new QuadMesh()
+const halfResCleanupQuadMesh = new QuadMesh(new NodeMaterial())
 const halfResCleanupSize = new Vector2()
 
 /**

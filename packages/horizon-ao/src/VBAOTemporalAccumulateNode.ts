@@ -23,6 +23,7 @@ import {
   NearestFilter,
   NodeUpdateType,
   NoColorSpace,
+  NodeMaterial,
   QuadMesh,
   RenderTarget,
   RendererUtils,
@@ -67,7 +68,7 @@ type SampleableNode = Node & {
   sample: (uvCoord: Node) => any
 }
 
-const quadMesh = new QuadMesh()
+const quadMesh = new QuadMesh(new NodeMaterial())
 const size = new Vector2()
 
 /**

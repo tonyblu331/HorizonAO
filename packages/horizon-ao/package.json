@@ -23,7 +23,8 @@
     "three": ">=0.184.0"
   },
   "devDependencies": {
-    "@types/three": "0.184.1",
+    "@types/three": "0.187.0",
+    "three": "0.187.0",
     "tsdown": "0.23.11"
   }
 }

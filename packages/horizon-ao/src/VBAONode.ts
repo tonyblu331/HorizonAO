@@ -75,7 +75,7 @@ import { getSharedVbaoNoiseTexture } from './vbaoNoise'
 import { VBAO_PHASE_ATLAS_PHASES } from './vbaoSampling'
 import { type Node, type SampleableNode } from './vbaoUtils'
 
-const quadMesh = new QuadMesh()
+const quadMesh = new QuadMesh(new NodeMaterial())
 const size = new Vector2()
 
 type VbaoRawLoopShape = {

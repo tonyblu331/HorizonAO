@@ -219,7 +219,7 @@ export function createAoPipelines(options: AoPipelineOptions): AoPipelines {
   }
 }
 
-function createSsaoScalar(options: {
+export function createSsaoScalar(options: {
   readonly depthNode: { sample: (sampleUv: unknown) => { readonly r: TslScalar } }
   readonly normalNode: { sample: (sampleUv: unknown) => { readonly rgb: TslVec3 } }
   readonly camera: PerspectiveCamera

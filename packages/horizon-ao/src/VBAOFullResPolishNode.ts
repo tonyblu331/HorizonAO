@@ -1,5 +1,6 @@
 import {
   NodeUpdateType,
+  NodeMaterial,
   QuadMesh,
   Vector2,
   type Camera,
@@ -49,7 +50,7 @@ const POISSON8 = Object.freeze([
   [-0.707, -0.707, 0.85],
 ] as const)
 
-const fullResPolishQuadMesh = new QuadMesh()
+const fullResPolishQuadMesh = new QuadMesh(new NodeMaterial())
 const fullResPolishSize = new Vector2()
 
 

@@ -1,0 +1,98 @@
+{
+  "Street": {
+    "cortao": {
+      "rmse": 0.1912,
+      "bias": 0.0945,
+      "grain": 0.0058
+    },
+    "horizon": {
+      "rmse": 0.2035,
+      "bias": 0.0522,
+      "grain": 0.0258
+    },
+    "packed": {
+      "rmse": 0.1682,
+      "bias": 0.0703,
+      "grain": 0.0082
+    },
+    "gtao": {
+      "rmse": 0.1989,
+      "bias": 0.1092,
+      "grain": 0.0071
+    },
+    "n8ao": {
+      "rmse": 0.1671,
+      "bias": 0.0238,
+      "grain": 0.0141
+    },
+    "ssao": {
+      "rmse": 0.2711,
+      "bias": 0.1862,
+      "grain": 0.0077
+    }
+  },
+  "Terrace": {
+    "cortao": {
+      "rmse": 0.1888,
+      "bias": 0.0955,
+      "grain": 0.0063
+    },
+    "horizon": {
+      "rmse": 0.2176,
+      "bias": -0.0302,
+      "grain": 0.0424
+    },
+    "packed": {
+      "rmse": 0.1509,
+      "bias": 0.0384,
+      "grain": 0.0112
+    },
+    "gtao": {
+      "rmse": 0.183,
+      "bias": 0.0829,
+      "grain": 0.012
+    },
+    "n8ao": {
+      "rmse": 0.1658,
+      "bias": -0.0099,
+      "grain": 0.012
+    },
+    "ssao": {
+      "rmse": 0.2604,
+      "bias": 0.1763,
+      "grain": 0.0064
+    }
+  },
+  "Dining room": {
+    "cortao": {
+      "rmse": 0.2851,
+      "bias": 0.2251,
+      "grain": 0.0094
+    },
+    "horizon": {
+      "rmse": 0.2121,
+      "bias": 0.1321,
+      "grain": 0.0395
+    },
+    "packed": {
+      "rmse": 0.1885,
+      "bias": 0.1089,
+      "grain": 0.013
+    },
+    "gtao": {
+      "rmse": 0.2491,
+      "bias": 0.1814,
+      "grain": 0.0187
+    },
+    "n8ao": {
+      "rmse": 0.1777,
+      "bias": -0.0529,
+      "grain": 0.0149
+    },
+    "ssao": {
+      "rmse": 0.3836,
+      "bias": 0.3254,
+      "grain": 0.0102
+    }
+  }
+}

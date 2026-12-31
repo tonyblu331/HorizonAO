@@ -1,4 +1,5 @@
 import { Link, Outlet, createRootRoute, createRoute, createRouter } from '@tanstack/react-router'
+import { CompareScene } from './scenes/CompareScene'
 import { CityScene, MuseumScene } from './scenes/MuseumScene'
 import { VbaoBunnyScene } from './scenes/VbaoBunnyScene'
 import { VbaoLabScene } from './scenes/VbaoLabScene'
@@ -19,6 +20,9 @@ function RootLayout() {
         <nav aria-label="Scenes">
           <Link to="/" activeProps={{ className: 'active' }}>
             Grid
+          </Link>
+          <Link to="/compare" activeProps={{ className: 'active' }}>
+            Compare
           </Link>
           <Link to="/lab" activeProps={{ className: 'active' }}>
             Lab
@@ -62,6 +66,12 @@ const sponzaRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/sponza',
   component: VbaoSponzaScene,
+})
+
+const compareRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/compare',
+  component: CompareScene,
 })
 
 const labRoute = createRoute({
@@ -108,6 +118,7 @@ const vbaoTemporalRoute = createRoute({
 
 const routeTree = rootRoute.addChildren([
   indexRoute,
+  compareRoute,
   labRoute,
   cityRoute,
   museumRoute,

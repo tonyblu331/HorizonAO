@@ -49,6 +49,7 @@ Three.js has `GTAONode`, a radiometrically correct 2016-class HBAO implementatio
 
 ## Demo Scenes
 
+- **Compare** (`/compare`): fly through Bistro or a procedural city with a divider between any two of HorizonAO, HorizonAO Packed, CORTAO, N8AO, GTAO and SSAO, and time them on your GPU. See the [scores against ray-traced AO](research/bistro/README.md).
 - **Primitive Grid**: instanced boxes for baseline depth and contact shadow testing.
 - **Sponza**: architectural glTF for thin-geometry and large-scale AO.
 - **Suzanne**: neutral clay material, shadow and AO readability.
@@ -56,7 +57,7 @@ Three.js has `GTAONode`, a radiometrically correct 2016-class HBAO implementatio
 
 ## Stack
 
-- Three.js `0.184`
+- Three.js `0.187`
 - React Three Fiber `9`
 - Drei `10`
 - React `19`
@@ -117,6 +118,9 @@ pnpm lint
 
 ## Asset Credits
 
+- **Bistro**: Amazon Lumberyard Bistro, from NVIDIA's RTXDI samples by way of [zeux/niagara_bistro](https://github.com/zeux/niagara_bistro), MIT. Simplified for the web. See `apps/demo/public/bistro/LICENSE.txt`.
+- **City**: the procedural city generator that ships with three.js, MIT.
+- **CORTAO**: compared through [cortao.js](https://github.com/nilo-technologies/cortao.js), MIT.
 - **Sponza**: Khronos glTF Sample Assets, based on Crytek Sponza.
 - **Suzanne**: Khronos glTF Sample Assets, CC0.
 - **Stanford Bunny**: original Stanford Computer Graphics Laboratory model; runtime GLB from `pmndrs/assets`, CC0.
