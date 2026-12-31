@@ -1,6 +1,7 @@
 import json
 import numpy as np
 from pathlib import Path
+from motion import match
 
 root = Path("out/hold/out")
 cams = json.loads((root / "cameras.json").read_text())
@@ -15,27 +16,8 @@ def rms(a):
     return float(np.sqrt(np.mean(np.square(a, dtype="d"))))
 
 
-def match(v):
-    a = np.load(root / f"{v}-primary.npz")
-    b = np.load(root / f"{v+1}-primary.npz")
-    c = cams[v]
-    m = np.array(c["world"]).reshape(4, 4).T
-    x, y, z = ((a["p"] - m[:3, 3]) @ m[:3, :3]).T
-    f = -h / (2 * np.tan(np.deg2rad(c["fov"] / 2)) * z)
-    i = np.floor(w / 2 + x * f).astype(int)
-    j = np.floor(h / 2 - y * f).astype(int)
-    valid = (i >= 0) & (i < w) & (j >= 0) & (j < h) & (z < 0)
-    src = np.flatnonzero(valid)
-    dst = j[src] * w + i[src]
-    ok = (
-        (a["ids"][src] == b["ids"][dst])
-        & ((a["n"][src] * b["n"][dst]).sum(1) > 0.99)
-        & (np.linalg.norm(a["p"][src] - b["p"][dst], axis=1) < 0.02)
-    )
-    return src[ok], dst[ok]
-
-
-pairs = [match(1), match(2)]
+views = [np.load(root / f"{v}-primary.npz") for v in (1, 2, 3)]
+pairs = [match(views[v], views[v + 1], cams[v + 1]) for v in (0, 1)]
 configs = ["1-1", "2-1", "3-1", "2-0.25", "2-1.5"]
 ref = np.stack([(load(k, "ref0") + load(k, "ref1")) * 0.5 for k in configs])
 assert np.isfinite(ref).all()

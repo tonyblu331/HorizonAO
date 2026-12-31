@@ -204,6 +204,62 @@ Packed is worse than the shipped default on thin geometry here, so `decide.py`
 rejects it. It passes on the eight random scenes of its own branch. `decide.py`
 still prints its GPU time, so the designs can be compared on cost.
 
+## Fresh scenes
+
+Every design above was compared on the louver scene, so that scene can no longer
+show that a design generalizes. `bash fresh.sh` scores them on eight generated
+scenes (`fresh.mjs`): solid clutter, shelves, leaning blades and a wire fence, with
+three views each and radius 1.
+
+Rule, written before any method was scored on these scenes:
+
+- Seeds 101 to 108. Seeds 1 to 4 were only used to look at the reference image.
+- Errors are pooled over scenes with equal weight.
+- A candidate holds up when it beats the shipped default on all three errors, the
+  same bar as `decide.py`.
+- The number of scenes in which it wins is context, not part of the rule.
+
+### Result
+
+Run on 2026-12-31 in SwiftShader. In brackets, the scenes out of eight where the
+method beats the shipped default. Per-scene errors are in [fresh.json](fresh.json).
+
+| Method | RMSE ↓ | Thin objects ↓ | Reprojected error change ↓ | Holds up |
+| --- | ---: | ---: | ---: | --- |
+| Shipped default | .1512 | .1649 | .0652 |  |
+| Shipped default, contrast 1 | .1401 (5) | .2117 (0) | .0435 (8) | no |
+| Packed, contrast 1.8 | .0769 (8) | .1816 (1) | .0190 (8) | no |
+| Packed, contrast 1 | .0789 (8) | .1063 (8) | .0149 (8) | yes |
+| 4 × 8 `Res` | .1142 (8) | .1398 (8) | .0271 (8) | yes |
+| 4 × 8 `ResPlane` | .1127 (8) | .1347 (8) | .0187 (8) | yes |
+| 2 × 12 `Res` | .1136 (8) | .1580 (6) | .0433 (8) | yes |
+| 2 × 12 `ResPlane` | .1084 (8) | .1502 (7) | .0258 (8) | yes |
+| 3 × 10 `Res` | .1075 (8) | .1453 (8) | .0306 (8) | yes |
+| 3 × 10 `ResPlane` | .1052 (8) | .1394 (8) | .0208 (8) | yes |
+| Full resolution 2 × 4 | .1168 (7) | .1707 (2) | .0251 (8) | no |
+| Full resolution 4 × 8 | .0835 (8) | .0949 (8) | .0182 (8) | yes |
+| Full resolution 2 × 12 | .0727 (8) | .1092 (8) | .0308 (8) | yes |
+| Full resolution 3 × 10 | .0745 (8) | .0953 (8) | .0215 (8) | yes |
+| CORTAO 0.6.0, full resolution | .0853 (8) | .1591 (6) | .0175 (8) | yes |
+| n8ao, full resolution | .1532 (4) | .2842 (0) | .0092 (8) | no |
+| Spiral SSAO, full resolution | .1840 (1) | .3548 (0) | .0105 (8) | no |
+
+- Every half-resolution projected-area variant holds up, and so do full-resolution
+  4 × 8, 2 × 12 and 3 × 10. 2 × 4 fails on thin objects, as on the louvers.
+- Packed depends on contrast. At its default of 1.8 it fails on thin objects in both
+  scene sets. At contrast 1 it holds up here and is below every half-resolution
+  projected-area variant and full-resolution CORTAO on all three. On the louvers it still
+  misses the shipped default on thin geometry (.1645 against .1586), so `decide.py`
+  keeps rejecting it.
+- That ranking was read off after the run. The rule only compares with the default.
+
+The reference is linear accessibility, which favors contrast 1. Contrast 1.8 is a
+look, and these scores do not judge it. The scenes are synthetic, 384 × 256 and
+radius 1, with thin objects on 0.8% to 1.7% of pixels. Half the RMS difference
+between the two reference sets is .0049. These seeds are now seen: draw new ones
+with `SEEDS="..." bash fresh.sh` to test a design changed because of this table.
+Nothing here is a cost result.
+
 ## Deciding
 
 After `holdout.sh`, run on a physical GPU:

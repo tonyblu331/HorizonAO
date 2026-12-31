@@ -1,6 +1,6 @@
 # Handoff to local work
 
-State of `main` at `7808b1f` (#36). Everything needed to continue is in the
+State of `main` at `803bd10` (#38), plus the fresh-scene scores. Everything needed to continue is in the
 repository; nothing depends on the cloud session.
 
 ## Start
@@ -8,7 +8,7 @@ repository; nothing depends on the cloud session.
 ```sh
 git checkout main && git pull
 pnpm install   # pnpm 10.33.2
-pnpm typecheck && pnpm lint && pnpm test   # 410 tests passed at 096d341
+pnpm typecheck && pnpm lint && pnpm test   # 410 tests passed on 2026-12-31
 ```
 
 Project rules are in [AGENTS.md](../AGENTS.md).
@@ -38,6 +38,9 @@ its setup is under "Reproduce" (Node 24, Python 3.12, g++).
 - **Shipped default:** unchanged. `VBAOPackedNode` is exported, opt-in (ADR-017).
   It beats the default on its own eight scenes and loses on thin geometry in the
   contact holdout.
+- **Fresh scenes:** scored on eight generated scenes that no candidate was chosen on
+  ([result](contact/README.md#fresh-scenes)). The half-resolution candidates hold up.
+  Packed holds up at contrast 1 and fails on thin objects at its default 1.8.
 - **Against CORTAO:** earlier CORTAO scores were wrong (#36). Its holdout RMSE is
   .1016, not .1511: ahead of the shipped default (.1250), level with packed at
   contrast 1.8 (.0985).

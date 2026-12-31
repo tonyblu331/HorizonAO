@@ -1,7 +1,8 @@
 import os
 
-test = os.getenv("HOLDOUT") == "1"
-root = "out/hold/out" if test else "out"
+seed = int(os.getenv("SCENE", "0"))
+test = seed or os.getenv("HOLDOUT") == "1"
+root = f"out/fresh/{seed}/out" if seed else "out/hold/out" if test else "out"
 from playwright.sync_api import sync_playwright
 import subprocess, sys, base64, pathlib, numpy as np
 
@@ -109,7 +110,11 @@ def capture(pw, k, v, radius, attempt):
 with sync_playwright() as pw:
     for k in variants:
         for v, radius in (
-            [(1, 1), (2, 1), (3, 1), (2, 0.25), (2, 1.5)] if test else [(1, 1), (2, 1)]
+            [(1, 1), (2, 1), (3, 1)]
+            if seed
+            else [(1, 1), (2, 1), (3, 1), (2, 0.25), (2, 1.5)]
+            if test
+            else [(1, 1), (2, 1)]
         ):
             for attempt in range(4):
                 if capture(pw, k, v, radius, attempt):
