@@ -49,7 +49,7 @@ Three.js has `GTAONode`, a radiometrically correct 2016-class HBAO implementatio
 
 ## Demo Scenes
 
-- **Compare** (`/compare`): fly through Bistro or a procedural city with a divider between any two of HorizonAO, HorizonAO Packed, CORTAO, N8AO, GTAO and SSAO, and time them on your GPU. See the [scores against ray-traced AO](research/bistro/README.md).
+- **Compare** (`/compare`): fly through Bistro or a procedural city with a divider between any two of HorizonAO, HorizonAO Packed with and without a wider frame, CORTAO, N8AO, GTAO and SSAO, and time them on your GPU. See the [scores against ray-traced AO](research/bistro/README.md).
 - **Primitive Grid**: instanced boxes for baseline depth and contact shadow testing.
 - **Sponza**: architectural glTF for thin-geometry and large-scale AO.
 - **Suzanne**: neutral clay material, shadow and AO readability.

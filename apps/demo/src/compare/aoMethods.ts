@@ -10,7 +10,7 @@ import { ao as gtao } from 'three/addons/tsl/display/GTAONode.js'
 import { denoise } from 'three/addons/tsl/display/DenoiseNode.js'
 import { CortaoNode } from 'cortao.js'
 import { N8AONode } from 'n8ao-webgpu'
-import { VBAONode, VBAOPackedNode } from '@horizonao/core'
+import { GuardBandPassNode, VBAONode, VBAOPackedNode } from '@horizonao/core'
 import { createSsaoScalar } from '../scenes/aoPipelines'
 
 /**
@@ -24,6 +24,10 @@ export const AO_METHODS = {
   off: { label: 'No AO', detail: 'The scene alone' },
   horizon: { label: 'HorizonAO', detail: 'Default samples, half resolution' },
   packed: { label: 'HorizonAO Packed', detail: 'Prototype, half resolution' },
+  packedWide: {
+    label: 'Packed, wide frame',
+    detail: 'Packed, with the scene drawn 5% past each screen edge',
+  },
   cortao: { label: 'CORTAO', detail: 'cortao.js 0.6.0 defaults, half resolution, no history' },
   n8ao: { label: 'N8AO', detail: 'WebGPU port, 16 samples, full resolution' },
   gtao: { label: 'GTAO', detail: 'three.js node and its denoiser, full resolution' },
@@ -53,7 +57,10 @@ export function createAoComparison(
   const color = scenePass.getTextureNode('output')
   const depth = scenePass.getTextureNode('depth')
   const normal = scenePass.getTextureNode('normal')
-  const owned: { dispose: () => void }[] = [scenePass]
+  // Same scene with a margin. Only drawn for the method that uses it, in place of scenePass.
+  const widePass = new GuardBandPassNode(scene, camera, 0.05, { samples: 0 })
+  widePass.setMRT(mrt({ output, normal: normalView }))
+  const owned: { dispose: () => void }[] = [scenePass, widePass]
   const own = <T extends { dispose: () => void }>(node: T) => {
     owned.push(node)
     return node
@@ -67,6 +74,15 @@ export function createAoComparison(
       ).getTextureNode().r,
     packed: () =>
       own(new VBAOPackedNode(depth, normal, camera, { radius: AO_RADIUS })).getTextureNode().r,
+    packedWide: () =>
+      own(
+        new VBAOPackedNode(
+          widePass.getTextureNode('depth'),
+          widePass.getTextureNode('normal'),
+          widePass.camera,
+          { radius: AO_RADIUS, guardBand: widePass.guardBand },
+        ),
+      ).getTextureNode().r,
     cortao: () => {
       const node = own(new CortaoNode(depth, () => camera))
       node.radius.value = AO_RADIUS
@@ -130,7 +146,10 @@ export function createAoComparison(
   const built = new Map<AoMethod, Scalar>()
   const accessibility = (method: AoMethod): Scalar => {
     const found =
-      built.get(method) ?? (depth.r.lessThan(1).select(build[method](), 1) as unknown as Scalar)
+      built.get(method) ??
+      ((method === 'packedWide' ? widePass.getScreenNode('depth') : depth).r
+        .lessThan(1)
+        .select(build[method](), 1) as unknown as Scalar)
     built.set(method, found)
     return found
   }
@@ -143,17 +162,24 @@ export function createAoComparison(
     pipelines.set(key, found)
     return found
   }
-  const picture = (ao: Scalar, aoOnly: boolean) =>
-    vec4(aoOnly ? vec3(ao) : color.rgb.mul(ao), 1) as unknown as Node
+  const wideColor = widePass.getScreenNode()
+  const picture = (method: AoMethod, aoOnly: boolean) => {
+    const ao = accessibility(method)
+    return aoOnly ? vec3(ao) : (method === 'packedWide' ? wideColor : color).rgb.mul(ao)
+  }
 
   const render: AoComparison['render'] = (left, right, aoOnly) => {
-    pipeline(`${left} ${right} ${aoOnly}`, () =>
-      picture(
-        left === right
-          ? accessibility(left)
-          : (screenUV.x.lessThan(split).select(accessibility(left), accessibility(right)) as never),
-        aoOnly,
-      ),
+    pipeline(
+      `${left} ${right} ${aoOnly}`,
+      () =>
+        vec4(
+          left === right
+            ? picture(left, aoOnly)
+            : (screenUV.x
+                .lessThan(split)
+                .select(picture(left, aoOnly), picture(right, aoOnly)) as never),
+          1,
+        ) as unknown as Node,
     ).render()
   }
 

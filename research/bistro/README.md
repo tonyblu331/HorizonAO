@@ -11,6 +11,7 @@ Lower is better. `score.py` writes the full table to [results.json](results.json
 | Method | Street | Terrace | Dining room | Mean | Mean with its best curve | Mean grain |
 |---|---:|---:|---:|---:|---:|---:|
 | HorizonAO Packed (prototype) | 0.161 | 0.148 | 0.157 | 0.155 | 0.148 | 0.0088 |
+| HorizonAO Packed, wide frame | 0.157 | 0.144 | 0.145 | 0.149 | 0.142 | 0.0088 |
 | GTAO, full resolution | 0.199 | 0.183 | 0.249 | 0.210 | 0.178 | 0.0126 |
 | CORTAO | 0.191 | 0.189 | 0.285 | 0.222 | 0.193 | 0.0072 |
 | HorizonAO, contrast 1 | 0.216 | 0.200 | 0.279 | 0.232 | 0.197 | 0.0237 |
@@ -87,8 +88,27 @@ surfaces taken to be 0.2 m thick. RMSE, mean of the three views:
 A plain depth buffer therefore stops near 0.15 unless it guesses. Rays that pass more
 than 0.2 m behind a surface are blocked 8 to 68% of the time, and rays that leave the
 frame 15 to 19%. Counting them all as open is what makes AO too bright. Packed counts
-them as 25% and 10% blocked. Rendering a wider frame is the best next step on quality,
-and it costs 56% more pixels at that width.
+them as 25% and 10% blocked.
+
+## Wider frame
+
+`GuardBandPassNode` draws the scene a little past each screen edge. Packed reads that
+depth, traces only the screen and one ring of tiles, and returns AO at screen size. The
+picture keeps its pixels. RMSE on the ten valid challenge views, hard radius:
+
+| Margin on each side | New views | Old three views | Extra pixels at 1080p | Change over a 6° turn |
+|---|---:|---:|---:|---:|
+| None | 0.108 | 0.155 | 0 | 0.031 |
+| 5%, used on `/compare` | 0.102 | 0.149 | 21% | 0.027 |
+| 10% | 0.098 | 0.146 | 44% | 0.026 |
+
+- 5% beats no margin on all ten views. CORTAO changes by 0.027 over the same turn.
+- With no margin the output is identical to before.
+- At 640×360 on a software renderer, 5% added 20 ms to Packed's 125 ms and 10 to 35 ms
+  to drawing the scene, 6 to 8% of the whole frame. Not a GPU result.
+- Counting what lies past the wider frame as 10% blocked still helps a little for
+  hard-radius AO (0.102 against 0.105 without). On a blank wall it still adds some
+  shading that moves with the camera (0.010 against 0.003).
 
 ## Rebuild
 
