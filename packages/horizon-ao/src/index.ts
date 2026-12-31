@@ -14,6 +14,13 @@ export {
   estimateVbaoPackedBytes,
   vbaoPacked,
 } from './VBAOPackedNode'
+export type { VBAOPackedNodeOptions } from './VBAOPackedNode'
+export { GuardBandPassNode, guardBandPass } from './GuardBandPassNode'
 export { VBAOTemporalAccumulateNode } from './VBAOTemporalAccumulateNode'
 export { VBAO_TEMPORAL_PRESETS, resolveTemporalPreset } from './vbaoConstants'
-export type { VBAONodeOptions, VBAOQualityPreset, VBAOTemporalOptions, VBAOTemporalPreset } from './vbaoConstants'
+export type {
+  VBAONodeOptions,
+  VBAOQualityPreset,
+  VBAOTemporalOptions,
+  VBAOTemporalPreset,
+} from './vbaoConstants'

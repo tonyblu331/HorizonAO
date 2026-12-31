@@ -16,7 +16,8 @@ Add `VBAOPackedNode` beside `VBAONode`.
 2. Trace 2 slices x 10 steps per half-res pixel, rotated over a 4x4 block. That is 40 samples against 48 for 3x8. Count directions hidden behind a surface as 25% blocked and directions past the screen edge as 10% blocked.
 3. Blend the 16 rotations at half res in a 4x4 window, held to each pixel's own plane and facing. The trace pass writes 16 normals of 8 bits into a second RGBA32Uint texel for this. The blend writes one more RGBA32Uint texel per 16 pixels.
 4. Upsample from the four nearest half-res pixels, weighed by plane, depth and facing.
-5. Default to contrast 1. A contrast curve is a look, never part of a score.
+5. Optionally read depth and normals from a wider frame (`guardBand`, drawn by `GuardBandPassNode`). AO keeps the screen's size. Off by default, since the app must draw the wider frame.
+6. Default to contrast 1. A contrast curve is a look, never part of a score.
 
 ## Memory
 
@@ -38,6 +39,7 @@ Both include the final texture: R16F for the default, R8 for packed. Packed AO i
 - The 25% and 10% are averages, not facts about a scene. Ray tracing Bistro gave 15 to 45% and 15 to 20%. Open scenes have nothing past the screen edge, so a larger value there made the synthetic scenes worse.
 - The blend first ran at full res with 25 taps and was the most expensive pass in software. At half res, packed takes about 40% less time there. Thin-object error on unseen scenes rises about 4%. See `research/contact`.
 - One slice of 20 steps was cheaper still and scored as well on Bistro. It was rejected because thin-object error on unseen scenes rose 19%.
+- A 5% margin per side raises memory at 1080p to 4.59 MB, plus 21% on the app's own scene targets. It lowered error on ten new Bistro views by 6% and change over a camera turn by 13%. See `research/bistro`.
 - Thin rails can leave faint repeated lines in their shadow.
 - Sets `isDataTexture` on two render targets, because three r184 binds integer textures only for data textures.
 

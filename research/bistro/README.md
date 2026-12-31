@@ -11,6 +11,7 @@ Lower is better. `score.py` writes the full table to [results.json](results.json
 | Method | Street | Terrace | Dining room | Mean | Mean with its best curve | Mean grain |
 |---|---:|---:|---:|---:|---:|---:|
 | HorizonAO Packed (prototype) | 0.161 | 0.148 | 0.157 | 0.155 | 0.148 | 0.0088 |
+| HorizonAO Packed, wide frame | 0.157 | 0.144 | 0.145 | 0.149 | 0.142 | 0.0088 |
 | GTAO, full resolution | 0.199 | 0.183 | 0.249 | 0.210 | 0.178 | 0.0126 |
 | CORTAO | 0.191 | 0.189 | 0.285 | 0.222 | 0.193 | 0.0072 |
 | HorizonAO, contrast 1 | 0.216 | 0.200 | 0.279 | 0.232 | 0.197 | 0.0237 |
@@ -36,6 +37,42 @@ on them. Its result on unseen scenes is in
 [research/contact](../contact/README.md#raw-ao-no-contrast). Pixels showing cut-out
 foliage are skipped, and foliage cards block rays as if they were solid.
 
+## Challenge
+
+Six tests meant to break the result above, with pass rules written before the runs. The
+twelve new cameras came from a fixed random rule. In two of them rays hit the backs of
+walls that the renderer does not draw, on 82% and 94% of pixels, so the reference shows
+another picture. That filter was added after the first look. RMSE on the other ten, with
+the views Packed wins in brackets:
+
+| Method, no curve | Hard radius | Fades by 1 − (d/r)² | Fades by 1 − d/r |
+|---|---:|---:|---:|
+| HorizonAO Packed | 0.108 | 0.092 | 0.091 |
+| CORTAO | 0.134 (10) | 0.104 (8) | 0.093 (7) |
+| CORTAO, full resolution | 0.124 (10) | 0.094 (7) | 0.084 (4) |
+| GTAO | 0.137 (10) | 0.103 (9) | 0.087 (4) |
+| HorizonAO, contrast 1 | 0.164 (10) | 0.139 (10) | 0.124 (10) |
+| N8AO, intensity 1 | 0.175 (10) | 0.139 (9) | 0.116 (9) |
+
+- **New views: pass.** All twelve views: 0.129 against 0.152 for CORTAO and 0.153 for
+  GTAO. Packed wins 12 and 11.
+- **Is the hidden-direction guess just contrast? No, but the gain is small.** A curve
+  that darkens the old Packed by the same amount scores 0.112 against 0.108, 9 of 10.
+- **A curve is not always useless.** Fitted on the old three views, it takes N8AO from
+  0.181 to 0.136 on all twelve new ones. It made `VBAONode` worse, 0.174 to 0.185. Report
+  curves openly, fit them on other scenes, and never mix them with raw rows.
+- **Another definition of AO: fail.** With a 1 − d/r fade, GTAO and full-resolution
+  CORTAO score lower, though the 95% intervals reach zero. The lead belongs to
+  hard-radius AO.
+- **Equal time: pass for hard radius.** CORTAO with 48 samples or at full resolution
+  still trails.
+- **Camera turn of 6 degrees: pass, with a weakness.** The guess adds no flicker on
+  average (0.031 before and after). CORTAO changes less (0.027), and on a blank wall the
+  off-screen guess adds shading that moves with the camera (0.004 to 0.012).
+
+Per-view numbers and cameras are in [challenge.json](challenge.json), which uses 128 rays
+per pixel. The capture page for these views is not in the repository.
+
 ## Limits of a depth buffer
 
 `limits.py` traces the same rays through the scene and through ideal depth buffers, with
@@ -51,8 +88,27 @@ surfaces taken to be 0.2 m thick. RMSE, mean of the three views:
 A plain depth buffer therefore stops near 0.15 unless it guesses. Rays that pass more
 than 0.2 m behind a surface are blocked 8 to 68% of the time, and rays that leave the
 frame 15 to 19%. Counting them all as open is what makes AO too bright. Packed counts
-them as 25% and 10% blocked. Rendering a wider frame is the best next step on quality,
-and it costs 56% more pixels at that width.
+them as 25% and 10% blocked.
+
+## Wider frame
+
+`GuardBandPassNode` draws the scene a little past each screen edge. Packed reads that
+depth, traces only the screen and one ring of tiles, and returns AO at screen size. The
+picture keeps its pixels. RMSE on the ten valid challenge views, hard radius:
+
+| Margin on each side | New views | Old three views | Extra pixels at 1080p | Change over a 6° turn |
+|---|---:|---:|---:|---:|
+| None | 0.108 | 0.155 | 0 | 0.031 |
+| 5%, used on `/compare` | 0.102 | 0.149 | 21% | 0.027 |
+| 10% | 0.098 | 0.146 | 44% | 0.026 |
+
+- 5% beats no margin on all ten views. CORTAO changes by 0.027 over the same turn.
+- With no margin the output is identical to before.
+- At 640×360 on a software renderer, 5% added 20 ms to Packed's 125 ms and 10 to 35 ms
+  to drawing the scene, 6 to 8% of the whole frame. Not a GPU result.
+- Counting what lies past the wider frame as 10% blocked still helps a little for
+  hard-radius AO (0.102 against 0.105 without). On a blank wall it still adds some
+  shading that moves with the camera (0.010 against 0.003).
 
 ## Rebuild
 

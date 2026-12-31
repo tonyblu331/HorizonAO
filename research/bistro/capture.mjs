@@ -1,7 +1,7 @@
 // Needs the demo on http://127.0.0.1:5199. Saves each method's AO for each Bistro view.
 import { createRequire } from 'node:module'
 const { chromium } = createRequire(new URL('../../apps/demo/package.json', import.meta.url))('@playwright/test')
-const dir = 'out', views = ['Street', 'Terrace', 'Dining room']; const M = ['cortao', 'horizon', 'packed', 'gtao', 'n8ao', 'ssao']
+const dir = 'out', views = ['Street', 'Terrace', 'Dining room']; const M = ['cortao', 'horizon', 'packed', 'packedWide', 'gtao', 'n8ao', 'ssao']
 const b = await chromium.launch({ executablePath: process.env.CHROMIUM ?? '/opt/pw-browsers/chromium', args: ['--no-sandbox','--enable-unsafe-webgpu','--enable-unsafe-swiftshader','--use-angle=swiftshader','--enable-features=Vulkan','--use-vulkan=swiftshader'] })
 const t0 = Date.now()
 await Promise.all(views.map(async (v) => { const p = await b.newPage({ viewport: { width: 640, height: 360 } })

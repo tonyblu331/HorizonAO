@@ -41,7 +41,6 @@ import {
   texture,
   uint,
   uniform,
-  uv,
   uvec4,
   vec2,
   vec4,
@@ -65,14 +64,26 @@ import {
   vbaoTileNormalDecodeFn,
   vbaoTileNormalEncodeFn,
 } from './vbaoPackedKernel'
+import { guardBandMargin } from './GuardBandPassNode'
 import { type Node, type SampleableNode } from './vbaoUtils'
 
 const quadMesh = new QuadMesh(new NodeMaterial())
 const drawingSize = new Vector2()
 
+/** Options of `VBAOPackedNode`. */
+export interface VBAOPackedNodeOptions extends VBAONodeOptions {
+  /**
+   * Set when depth and normals come from a `GuardBandPassNode`: its `guardBand`. The AO
+   * texture still has the screen's size. Default 0, inputs of the screen's size.
+   */
+  readonly guardBand?: number
+}
+
 /** Bytes held by the packed path at one output size. The final AO texture is included. */
-export function estimateVbaoPackedBytes(width: number, height: number): number {
-  const tiles = Math.ceil(width / VBAO_TILE_SPAN) * Math.ceil(height / VBAO_TILE_SPAN)
+export function estimateVbaoPackedBytes(width: number, height: number, guardBand = 0): number {
+  const tiles =
+    Math.ceil((width + 2 * guardBandMargin(width, guardBand)) / VBAO_TILE_SPAN) *
+    Math.ceil((height + 2 * guardBandMargin(height, guardBand)) / VBAO_TILE_SPAN)
   return tiles * 16 * 4 + width * height
 }
 
@@ -137,6 +148,7 @@ export class VBAOPackedNode extends TempNode<'float'> {
   readonly depthNode: SampleableNode
   readonly normalNode: SampleableNode
   readonly camera: PerspectiveCamera
+  readonly guardBand: number
 
   readonly radius = uniform(VBAO_DEFAULTS.radius)
   readonly thickness = uniform(VBAO_DEFAULTS.thickness)
@@ -146,6 +158,8 @@ export class VBAOPackedNode extends TempNode<'float'> {
   updateBeforeType = NodeUpdateType.FRAME
 
   private readonly fullSize = uniform(new Vector2(1, 1))
+  /** Pixels of margin on each side of the inputs. */
+  private readonly margin = uniform(new Vector2(0, 0))
   private readonly projection = uniform(new Vector4(1, 1, 0, 0))
   private readonly projectionInverse
   private readonly cameraNear
@@ -166,7 +180,12 @@ export class VBAOPackedNode extends TempNode<'float'> {
   private readonly outputTextureNode: TextureNode
   private rendererState: ReturnType<typeof RendererUtils.resetRendererState> | undefined
 
-  constructor(depthNode: Node, normalNode: Node, camera: Camera, options: VBAONodeOptions = {}) {
+  constructor(
+    depthNode: Node,
+    normalNode: Node,
+    camera: Camera,
+    options: VBAOPackedNodeOptions = {},
+  ) {
     super('float')
     if ((camera as PerspectiveCamera).isPerspectiveCamera !== true) {
       throw new Error('VBAOPackedNode: needs a perspective camera. Use VBAONode for other cameras.')
@@ -174,6 +193,7 @@ export class VBAOPackedNode extends TempNode<'float'> {
     this.depthNode = depthNode as SampleableNode
     this.normalNode = normalNode as SampleableNode
     this.camera = camera as PerspectiveCamera
+    this.guardBand = options.guardBand ?? 0
 
     const settings = clampVbaoNodeOptions(withRawContrast(options))
     this.radius.value = settings.radius
@@ -204,13 +224,24 @@ export class VBAOPackedNode extends TempNode<'float'> {
   setSize(width: number, height: number): void {
     const fullWidth = Math.max(1, Math.round(width))
     const fullHeight = Math.max(1, Math.round(height))
-    const tilesX = Math.ceil(fullWidth / VBAO_TILE_SPAN)
-    const tilesY = Math.ceil(fullHeight / VBAO_TILE_SPAN)
-    this.fullSize.value.set(fullWidth, fullHeight)
+    const marginX = guardBandMargin(fullWidth, this.guardBand)
+    const marginY = guardBandMargin(fullHeight, this.guardBand)
+    const tilesX = Math.ceil((fullWidth + 2 * marginX) / VBAO_TILE_SPAN)
+    const tilesY = Math.ceil((fullHeight + 2 * marginY) / VBAO_TILE_SPAN)
+    this.fullSize.value.set(fullWidth + 2 * marginX, fullHeight + 2 * marginY)
+    this.margin.value.set(marginX, marginY)
     this.depthTiles.setSize(tilesX, tilesY)
     this.aoTiles.setSize(tilesX, tilesY)
     this.blendTiles.setSize(tilesX, tilesY)
     this.output.setSize(fullWidth, fullHeight)
+    // The margin only lends its depth. One ring of its tiles feeds the blend at the edges.
+    for (const target of [this.aoTiles, this.blendTiles]) {
+      target.scissorTest = marginX > 0
+      if (!target.scissorTest) continue
+      const x = marginX / VBAO_TILE_SPAN - 1
+      const y = marginY / VBAO_TILE_SPAN - 1
+      target.scissor.set(x, y, tilesX - 2 * x, tilesY - 2 * y)
+    }
   }
 
   updateBefore(frame: NodeFrame): boolean | undefined {
@@ -384,7 +415,8 @@ export class VBAOPackedNode extends TempNode<'float'> {
     )
 
     this.resolveMaterial.fragmentNode = (Fn as any)(() => {
-      const p = uv()
+      const pixel = floor(screenCoordinate.xy).add(this.margin).toVar('vbaoPackedPixel')
+      const p = pixelUv(pixel).toVar('vbaoPackedUv')
       const depth = sampleDepth(p).toVar('vbaoPackedCenterDepth')
       const normal = (this.normalNode as any).sample(p).rgb.toVar('vbaoPackedCenterNormal')
       const result = float(1).toVar('vbaoPackedResult')
@@ -394,7 +426,7 @@ export class VBAOPackedNode extends TempNode<'float'> {
             depthTiles: tilesDepth,
             aoTiles: tilesBlend,
             normalTiles: tilesNormal,
-            pixel: floor(screenCoordinate.xy),
+            pixel,
             P: viewPosition(p, depth),
             N: normal.div(max(dot(normal, normal).sqrt(), float(1e-6))),
             fullSize,
@@ -430,7 +462,7 @@ export function vbaoPacked(
   depthNode: Node,
   normalNode: Node,
   camera: Camera,
-  options?: VBAONodeOptions,
+  options?: VBAOPackedNodeOptions,
 ): VBAOPackedNode {
   return new VBAOPackedNode(depthNode, normalNode, camera, options)
 }
