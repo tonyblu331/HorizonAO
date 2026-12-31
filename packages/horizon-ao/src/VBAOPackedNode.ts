@@ -402,6 +402,13 @@ export class VBAOPackedNode extends TempNode<'float'> {
                     proj: this.projection,
                   }),
                   N: (vbaoTileNormalDecodeFn as any)({ tile: normals, i: uint(i) }),
+                  code: bitAnd(
+                    shiftRight(
+                      normals.element(shiftRight(i, uint(2))),
+                      uint(bitAnd(i, int(3))).mul(uint(8)),
+                    ),
+                    uint(255),
+                  ),
                   fullSize,
                   proj: this.projection,
                 }),

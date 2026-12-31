@@ -70,17 +70,24 @@ describe('VBAOPackedNode', () => {
   })
 })
 
-describe('4x4 rotation blend', () => {
-  // Rotations repeat every four half-res pixels, so the window must be exactly four wide.
-  // Any other width gives some directions more say than others.
-  it('reads every rotation once', () => {
+describe('rotation blend', () => {
+  // Rotations repeat every four half-res pixels. Any window that does not give each one the
+  // same total weight favors some directions.
+  it('gives every rotation the same weight', () => {
     const blend = kernelSource.slice(kernelSource.indexOf('fn vbaoPackedBlend('))
-    const last = Number(blend.match(/min\(min\(corner \+ 3, first \+ (\d+)\)/)?.[1])
-    for (const first of [-1, 0, 6, 11]) {
-      const seen = new Set<number>()
-      for (let i = first; i <= first + last; i += 1) seen.add(((i % 4) + 4) % 4)
-      expect(last + 1).toBe(4)
-      expect(seen.size).toBe(4)
+    const before = Number(blend.match(/let first = middle - (\d+);/)?.[1])
+    const after = Number(blend.match(/min\(min\(corner \+ 3, middle \+ (\d+)\)/)?.[1])
+    const [, border, rim] =
+      blend.match(/select\(1\.0, ([\d.]+), abs\(x - middle\.x\) == (\d+)\)/) ?? []
+    expect(blend).toContain(`select(1.0, ${border}, abs(y - middle.y) == ${rim})`)
+    expect([before, after]).toEqual([2, 2])
+    for (const middle of [0, 1, 6, 11]) {
+      const weight = [0, 0, 0, 0]
+      for (let i = middle - before; i <= middle + after; i += 1) {
+        const share = Math.abs(i - middle) === Number(rim) ? Number(border) : 1
+        weight[((i % 4) + 4) % 4] = (weight[((i % 4) + 4) % 4] ?? 0) + share
+      }
+      expect(weight).toEqual([1, 1, 1, 1])
     }
   })
 })

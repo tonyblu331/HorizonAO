@@ -48,8 +48,9 @@ fn vbaoTileDepthDecode(tile: vec4<u32>, i: u32) -> f32 {
   if (at > 26u) { q |= tile[word + 1u] << (32u - at); }
   q &= 63u;
   if (q == 63u) { return -1.0; }
-  let root = f32(tile.x >> 20u) / 4095.0;
-  return exp2(f32(tile.x & 1048575u) / 32768.0 - 16.0 + f32(q) / 62.0 * root * root * 32.0);
+  let root = f32(tile.x >> 20u);
+  // The last factor is 32 / 62 / 4095^2, which undoes the scales of the encoder.
+  return exp2(f32(tile.x & 1048575u) * 0.000030517578125 - 16.0 + f32(q) * root * root * 3.077871446e-08);
 }`)
 
 /** Unit normal to 8 bits: an octahedral map with 4 bits per axis. */
@@ -86,18 +87,18 @@ fn vbaoPackedFullPixel(h: vec2<i32>, fullSize: vec2<f32>) -> vec2<f32> {
 
 /**
  * Share of a slice's visible arc on one side of a direction. x runs along the slice and y
- * toward the eye. Same integral as `fastArea`, but any length of (x, y) will do.
+ * toward the eye. Same integral as `fastArea`, but any length of (x, y) will do. norm is
+ * 0.5 over the whole arc.
  */
 const vbaoPackedAreaFn = wgslFn(`
-fn vbaoPackedArea(x: f32, y: f32, sg: f32, cg: f32, total: f32) -> f32 {
+fn vbaoPackedArea(x: f32, y: f32, sg: f32, cg: f32, norm: f32) -> f32 {
   let scale = inverseSqrt(max(x * x + y * y, 1e-15));
   let s = abs(x) * scale;
   let c = y * scale;
   let e = abs(c);
   let arc = sqrt(1.0 - min(e, 1.0)) * (1.5707288 + e * (-0.2121144 + e * (0.0742610 - 0.0187293 * e)));
   let t = select(arc, 3.14159265359 - arc, c < 0.0);
-  let m = 0.5 * (s * (cg * x * scale - sg * c) + sg * t);
-  let integral = 0.5 + (m - 0.785398163397 * sg) / total;
+  let integral = 0.5 + (s * (cg * x * scale - sg * c) + sg * (t - 1.570796326795)) * norm;
   return select(clamp(integral, 0.0, 1.0), select(0.0, 1.0, x >= 0.0), cg * y + sg * x < 0.0);
 }`)
 
@@ -147,13 +148,14 @@ fn vbaoPackedTrace(tiles: texture_2d<u32>, halfPixel: vec2<f32>, pixel: vec2<f32
     let sg = dot(Q, S);
     let cg = max(dot(Q, V), 1e-5);
     let total = cg + sg * atan2(sg, cg);
+    let norm = 0.5 / total;
     var mask = 0u;
     var maybe = 0u;
     // Of those, the ones a later sample shows to be clear.
     var passed = 0u;
     var lost = vec2<f32>(0.0);
     // Sectors below split belong to side 1.
-    let split = u32(clamp(round(vbaoPackedArea(0.0, 1.0, sg, cg, total) * 32.0), 0.0, 32.0));
+    let split = u32(clamp(round(vbaoPackedArea(0.0, 1.0, sg, cg, norm) * 32.0), 0.0, 32.0));
     let low = select(0xffffffffu >> (32u - split), 0u, split == 0u);
     for (var side = 0; side < 2; side++) {
       let sideBits = select(low, ~low, side == 0);
@@ -184,7 +186,7 @@ fn vbaoPackedTrace(tiles: texture_2d<u32>, halfPixel: vec2<f32>, pixel: vec2<f32
         let pending = maybe & ~passed & sideBits;
         if (!near && pending == 0u) { continue; }
         let y = dot(D, V);
-        let a = vbaoPackedArea(x, y, sg, cg, total);
+        let a = vbaoPackedArea(x, y, sg, cg, norm);
         if (pending != 0u) {
           let e = u32(round(a * 32.0));
           let under = select(0xffffffffu >> (32u - e), 0u, e == 0u);
@@ -193,13 +195,13 @@ fn vbaoPackedTrace(tiles: texture_2d<u32>, halfPixel: vec2<f32>, pixel: vec2<f32
         if (!near) { continue; }
         let inv = inverseSqrt(dot(X, X));
         let k = min(thickness, sqrt(d2) * 0.95) * inv;
-        let b = vbaoPackedArea(x + k * x, y + k * (y - far), sg, cg, total);
+        let b = vbaoPackedArea(x + k * x, y + k * (y - far), sg, cg, norm);
         // The same view ray from the back of the sample to where it leaves the AO radius.
         let w = dot(D, X) * inv;
         let s = sqrt(max(w * w - d2 + radius * radius, 0.0)) - w;
         if (s > thickness) {
           let r = s * inv;
-          let c = vbaoPackedArea(x + r * x, y + r * (y - far), sg, cg, total);
+          let c = vbaoPackedArea(x + r * x, y + r * (y - far), sg, cg, norm);
           let m0 = u32(ceil(min(b, c) * 32.0 - 0.5));
           let m1 = u32(floor(max(b, c) * 32.0 - 0.5) + 1.0);
           if (m1 > m0) { maybe |= (0xffffffffu >> (32u - (m1 - m0))) << m0; }
@@ -226,22 +228,24 @@ fn vbaoPackedTrace(tiles: texture_2d<u32>, halfPixel: vec2<f32>, pixel: vec2<f32
 )
 
 /**
- * Half-res blend of the 4x4 rotations around one pixel, held to its own plane.
+ * Half-res blend of the 16 rotations around one pixel, held to its own plane.
  * The plane test alone mixes the faces of slats thinner than its tolerance, so
  * pixels must also face a similar way. The ramp is wide because stored normals
  * are only good to a few degrees.
  */
 export const vbaoPackedBlendFn = wgslFn(
   `
-fn vbaoPackedBlend(depthTiles: texture_2d<u32>, aoTiles: texture_2d<u32>, normalTiles: texture_2d<u32>, halfPixel: vec2<f32>, P: vec3<f32>, N: vec3<f32>, fullSize: vec2<f32>, proj: vec4<f32>) -> f32 {
+fn vbaoPackedBlend(depthTiles: texture_2d<u32>, aoTiles: texture_2d<u32>, normalTiles: texture_2d<u32>, halfPixel: vec2<f32>, P: vec3<f32>, N: vec3<f32>, code: u32, fullSize: vec2<f32>, proj: vec4<f32>) -> f32 {
   let halfSize = vec2<i32>(ceil(fullSize * 0.5));
-  // The 4x4 window holds each rotation once.
-  let first = vec2<i32>(floor(halfPixel)) - 1;
+  // A centered 5x5 window. Its border counts half, so each rotation still counts once.
+  let middle = vec2<i32>(floor(halfPixel));
+  let first = middle - 2;
   let depth = -P.z;
-  // A pixel at depth z lies z * (level + slope . pixel) - rest off the plane.
+  // In units of depth: a pixel at depth z lies z * (level + slope . pixel) - rest off the plane.
+  let scale = 1.0 / depth;
   let slope = vec2<f32>(2.0, -2.0) * N.xy / (fullSize * proj.xy);
   let level = dot(N.xy * (proj.zw + vec2<f32>(-1.0, 1.0)) / proj.xy, vec2<f32>(1.0)) - N.z + 0.5 * (slope.x + slope.y);
-  let rest = dot(P, N);
+  let rest = dot(P, N) * scale;
   var sum = 0.0;
   var mass = 0.0;
   var looseSum = 0.0;
@@ -249,27 +253,32 @@ fn vbaoPackedBlend(depthTiles: texture_2d<u32>, aoTiles: texture_2d<u32>, normal
   for (var block = 0; block < 4; block++) {
     let corner = ((first >> vec2<u32>(2u)) + vec2<i32>(block & 1, block >> 1u)) * 4;
     let lo = max(max(corner, first), vec2<i32>(0));
-    let hi = min(min(corner + 3, first + 3), halfSize - 1);
+    let hi = min(min(corner + 3, middle + 2), halfSize - 1);
     if (any(lo > hi)) { continue; }
     let depths = textureLoad(depthTiles, corner >> vec2<u32>(2u), 0);
     let values = textureLoad(aoTiles, corner >> vec2<u32>(2u), 0);
     let normals = textureLoad(normalTiles, corner >> vec2<u32>(2u), 0);
     for (var y = lo.y; y <= hi.y; y++) {
+      let rowShare = select(1.0, 0.5, abs(y - middle.y) == 2);
       for (var x = lo.x; x <= hi.x; x++) {
         let h = vec2<i32>(x, y);
         let i = u32((x & 3) + 4 * (y & 3));
         let z = vbaoTileDepthDecode(depths, i);
-        let gap = z - depth;
-        if (z < 0.0 || abs(gap) > 0.14 * depth) { continue; }
+        let near = z * scale - 1.0;
+        if (abs(near) > 0.14) { continue; }
+        let share = rowShare * select(1.0, 0.5, abs(x - middle.x) == 2);
         let ao = f32((values[i >> 2u] >> (8u * (i & 3u))) & 255u);
-        let off = (z * (dot(vbaoPackedFullPixel(h, fullSize), slope) + level) - rest) / depth;
-        let near = gap / depth;
-        let loose = 1.0 / (1.0 + 4000.0 * near * near);
+        let off = z * scale * (dot(vbaoPackedFullPixel(h, fullSize), slope) + level) - rest;
+        let loose = share / (1.0 + 4000.0 * near * near);
         looseSum += loose * ao;
         looseMass += loose;
         let fit = 1.0 - 7000.0 * off * off;
         if (fit <= 0.0) { continue; }
-        let tight = fit * fit * clamp((dot(vbaoTileNormalDecode(normals, i), N) - 0.5) * 2.5, 0.0, 1.0);
+        var tight = share * fit * fit;
+        // Most neighbors store the same normal, which needs no decoding.
+        if (((normals[i >> 2u] >> (8u * (i & 3u))) & 255u) != code) {
+          tight *= clamp((dot(vbaoTileNormalDecode(normals, i), N) - 0.5) * 2.5, 0.0, 1.0);
+        }
         sum += tight * ao;
         mass += tight;
       }
@@ -290,16 +299,19 @@ fn vbaoPackedUpsample(depthTiles: texture_2d<u32>, aoTiles: texture_2d<u32>, nor
   let first = vec2<i32>(floor(center));
   let part = center - vec2<f32>(first);
   let depth = -P.z;
-  // A pixel at depth z lies z * (level + slope . pixel) - rest off the plane.
+  // In units of depth: a pixel at depth z lies z * (level + slope . pixel) - rest off the plane.
+  let scale = 1.0 / depth;
   let slope = vec2<f32>(2.0, -2.0) * N.xy / (fullSize * proj.xy);
   let level = dot(N.xy * (proj.zw + vec2<f32>(-1.0, 1.0)) / proj.xy, vec2<f32>(1.0)) - N.z + 0.5 * (slope.x + slope.y);
-  let rest = dot(P, N);
+  let rest = dot(P, N) * scale;
   var sum = 0.0;
   var mass = 0.0;
   var held = vec2<i32>(-1, -1);
   var depths = vec4<u32>(0u);
   var values = vec4<u32>(0u);
   var normals = vec4<u32>(0u);
+  var heldCode = 256u;
+  var agree = 1.0;
   for (var tap = 0; tap < 4; tap++) {
     let step = vec2<i32>(tap & 1, tap >> 1u);
     let h = clamp(first + step, vec2<i32>(0), halfSize - 1);
@@ -308,9 +320,13 @@ fn vbaoPackedUpsample(depthTiles: texture_2d<u32>, aoTiles: texture_2d<u32>, nor
     let i = u32((h.x & 3) + 4 * (h.y & 3));
     let z = vbaoTileDepthDecode(depths, i);
     let side = mix(1.0 - part, part, vec2<f32>(step));
-    let off = (z * (dot(vbaoPackedFullPixel(h, fullSize), slope) + level) - rest) / depth;
-    let gap = z / depth - 1.0;
-    let agree = clamp((dot(vbaoTileNormalDecode(normals, i), N) - 0.5) * 2.5, 0.001, 1.0);
+    let off = z * scale * (dot(vbaoPackedFullPixel(h, fullSize), slope) + level) - rest;
+    let gap = z * scale - 1.0;
+    let code = (normals[i >> 2u] >> (8u * (i & 3u))) & 255u;
+    if (code != heldCode) {
+      agree = clamp((dot(vbaoTileNormalDecode(normals, i), N) - 0.5) * 2.5, 0.001, 1.0);
+      heldCode = code;
+    }
     let weight = agree * select(side.x * side.y + 0.01, 0.0, z < 0.0) / (1.0 + 20000.0 * off * off + 50.0 * gap * gap);
     sum += weight * f32((values[i >> 2u] >> (8u * (i & 3u))) & 255u);
     mass += weight + 1e-9;

@@ -4383,5 +4383,6 @@ GPU gates deferred to `sdd-verify` phase. REJECT triggers: visual regression, ti
 | packed, half-res blend (2026-12-31) | 0.1099 | 0.1304 | 0.1698 | 0.0175 | 4.15 MB |
 | packed, hidden directions partly blocked (2026-12-31) | 0.0949 | 0.1204 | 0.1490 | 0.0172 | 4.15 MB |
 | packed, hidden directions judged per pixel (2026-12-31) | 0.0809 | 0.1032 | 0.1252 | 0.0196 | 4.15 MB |
+| packed, centered blend window (2026-12-31) | 0.0812 | 0.1036 | 0.1251 | 0.0184 | 4.15 MB |
 
 Run on a software GPU (SwiftShader), so there is no valid timing yet. GPU timing and pinned-camera captures are **PENDING**.

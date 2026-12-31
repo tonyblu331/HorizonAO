@@ -10,8 +10,8 @@ Lower is better. `score.py` writes the full table to [results.json](results.json
 
 | Method | Street | Terrace | Dining room | Mean | Mean with its best curve | Mean grain |
 |---|---:|---:|---:|---:|---:|---:|
-| HorizonAO Packed (prototype) | 0.154 | 0.144 | 0.145 | 0.148 | 0.143 | 0.0089 |
-| HorizonAO Packed, wide frame | 0.151 | 0.139 | 0.132 | 0.141 | 0.137 | 0.0089 |
+| HorizonAO Packed (prototype) | 0.154 | 0.143 | 0.146 | 0.148 | 0.143 | 0.0085 |
+| HorizonAO Packed, wide frame | 0.150 | 0.138 | 0.132 | 0.140 | 0.136 | 0.0085 |
 | GTAO, full resolution | 0.199 | 0.183 | 0.249 | 0.210 | 0.178 | 0.0126 |
 | CORTAO | 0.191 | 0.189 | 0.285 | 0.222 | 0.193 | 0.0072 |
 | HorizonAO, contrast 1 | 0.216 | 0.200 | 0.279 | 0.232 | 0.197 | 0.0237 |
@@ -124,6 +124,35 @@ synthetic seeds 601 to 608.
 - About 2% slower on a software renderer, after making the rest of the trace cheaper.
 
 Per-view numbers and cameras are in [hidden.json](hidden.json).
+
+## Flicker
+
+The per-pixel estimate raised flicker, so it was measured where people see it: how much
+the AO of the same surface point changes between neighboring frames, here 0.3° of turn
+plus 1 cm sideways. On training views the estimate caused about 4% of it. Most came from
+having few directions per pixel.
+
+The blend window was 4×4 and off center, so it jumped as surfaces moved. It is now a
+centered 5×5 with a border that counts half. Each of the 16 rotations still weighs the
+same, and it reads the same four texels. Scored once on twelve new Bistro views and
+synthetic seeds 701 to 708:
+
+| Lower is better | One share (25%) | Per pixel, old blend | Per pixel, new blend | CORTAO | GTAO |
+|---|---:|---:|---:|---:|---:|
+| Bistro flicker, ×1000 | 6.17 | 6.45 | 6.05 | 7.78 | 4.29 |
+| Bistro RMSE | 0.109 | 0.106 | 0.106 | 0.142 | 0.141 |
+| Synthetic flicker, ×1000 | 19.8 | 20.3 | 19.3 | 23.6 | |
+| Synthetic RMSE | 0.069 | 0.063 | 0.063 | 0.085 | |
+| Synthetic thin objects | 0.126 | 0.119 | 0.118 | 0.190 | |
+
+- Less flicker than the old blend on all twelve views. Below CORTAO on eight of twelve.
+- GTAO flickers least on every view. It runs at full resolution.
+- What remains sits on railings, windows and object edges. On training views, three times
+  as many directions cut flicker by 23%, which costs too much.
+- More directions with fewer steps also flicker less, but give back the accuracy.
+- About 3% slower on a software renderer, after removing repeated math.
+
+Per-view numbers and cameras are in [flicker.json](flicker.json).
 
 ## Wider frame
 
