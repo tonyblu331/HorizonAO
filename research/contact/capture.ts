@@ -2,6 +2,7 @@ import { measure } from './timing'
 import { experiment } from './candidates'
 import { planeFilter } from '../../packages/horizon-ao/src/vbaoProjectedArea'
 import { holdout } from './holdout.mjs'
+import { fresh } from './fresh.mjs'
 import * as T from 'three/webgpu'
 import { pass, texture, mrt, normalView, vec4, output } from 'three/tsl'
 import { ao } from 'three/addons/tsl/display/GTAONode.js'
@@ -46,7 +47,8 @@ globalThis.capture = async (
   variant,
   view,
   radius = 1,
-  test = false,
+  // true for the holdout scene, or the seed of a fresh one.
+  test: boolean | number = false,
   timing = false,
   census = false,
 ) => {
@@ -54,7 +56,8 @@ globalThis.capture = async (
   renderer.setSize(w, h)
   globalThis.variant = variant
   globalThis.diagnostics = !timing
-  const { scene, cam } = test ? holdout(view, w, h) : fixture(view)
+  const { scene, cam } =
+    typeof test === 'number' ? fresh(test, view, w, h) : test ? holdout(view, w, h) : fixture(view)
   // Three switches a camera to WebGPU depth when it first draws the scene. CORTAO reads
   // the projection before that, so its first frame would be wrong.
   cam.coordinateSystem = renderer.coordinateSystem

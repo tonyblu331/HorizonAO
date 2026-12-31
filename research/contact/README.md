@@ -204,6 +204,21 @@ Packed is worse than the shipped default on thin geometry here, so `decide.py`
 rejects it. It passes on the eight random scenes of its own branch. `decide.py`
 still prints its GPU time, so the designs can be compared on cost.
 
+## Fresh scenes
+
+Every design above was compared on the louver scene, so that scene can no longer
+show that a design generalizes. `bash fresh.sh` scores them on eight generated
+scenes (`fresh.mjs`): solid clutter, shelves, leaning blades and a wire fence, with
+three views each and radius 1.
+
+Rule, written before any method was scored on these scenes:
+
+- Seeds 101 to 108. Seeds 1 to 4 were only used to look at the reference image.
+- Errors are pooled over scenes with equal weight.
+- A candidate holds up when it beats the shipped default on all three errors, the
+  same bar as `decide.py`.
+- The number of scenes in which it wins is context, not part of the rule.
+
 ## Deciding
 
 After `holdout.sh`, run on a physical GPU:
