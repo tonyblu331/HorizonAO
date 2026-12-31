@@ -36,6 +36,42 @@ on them. Its result on unseen scenes is in
 [research/contact](../contact/README.md#raw-ao-no-contrast). Pixels showing cut-out
 foliage are skipped, and foliage cards block rays as if they were solid.
 
+## Challenge
+
+Six tests meant to break the result above, with pass rules written before the runs. The
+twelve new cameras came from a fixed random rule. In two of them rays hit the backs of
+walls that the renderer does not draw, on 82% and 94% of pixels, so the reference shows
+another picture. That filter was added after the first look. RMSE on the other ten, with
+the views Packed wins in brackets:
+
+| Method, no curve | Hard radius | Fades by 1 − (d/r)² | Fades by 1 − d/r |
+|---|---:|---:|---:|
+| HorizonAO Packed | 0.108 | 0.092 | 0.091 |
+| CORTAO | 0.134 (10) | 0.104 (8) | 0.093 (7) |
+| CORTAO, full resolution | 0.124 (10) | 0.094 (7) | 0.084 (4) |
+| GTAO | 0.137 (10) | 0.103 (9) | 0.087 (4) |
+| HorizonAO, contrast 1 | 0.164 (10) | 0.139 (10) | 0.124 (10) |
+| N8AO, intensity 1 | 0.175 (10) | 0.139 (9) | 0.116 (9) |
+
+- **New views: pass.** All twelve views: 0.129 against 0.152 for CORTAO and 0.153 for
+  GTAO. Packed wins 12 and 11.
+- **Is the hidden-direction guess just contrast? No, but the gain is small.** A curve
+  that darkens the old Packed by the same amount scores 0.112 against 0.108, 9 of 10.
+- **A curve is not always useless.** Fitted on the old three views, it takes N8AO from
+  0.181 to 0.136 on all twelve new ones. It made `VBAONode` worse, 0.174 to 0.185. Report
+  curves openly, fit them on other scenes, and never mix them with raw rows.
+- **Another definition of AO: fail.** With a 1 − d/r fade, GTAO and full-resolution
+  CORTAO score lower, though the 95% intervals reach zero. The lead belongs to
+  hard-radius AO.
+- **Equal time: pass for hard radius.** CORTAO with 48 samples or at full resolution
+  still trails.
+- **Camera turn of 6 degrees: pass, with a weakness.** The guess adds no flicker on
+  average (0.031 before and after). CORTAO changes less (0.027), and on a blank wall the
+  off-screen guess adds shading that moves with the camera (0.004 to 0.012).
+
+Per-view numbers and cameras are in [challenge.json](challenge.json), which uses 128 rays
+per pixel. The capture page for these views is not in the repository.
+
 ## Limits of a depth buffer
 
 `limits.py` traces the same rays through the scene and through ideal depth buffers, with
