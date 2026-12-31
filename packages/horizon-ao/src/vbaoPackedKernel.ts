@@ -101,7 +101,16 @@ fn vbaoPackedArea(x: f32, y: f32, sg: f32, cg: f32, total: f32) -> f32 {
   return select(clamp(integral, 0.0, 1.0), select(0.0, 1.0, x >= 0.0), cg * y + sg * x < 0.0);
 }`)
 
-/** Sky visibility for one half-res pixel: 2 slices, 2 sides, 12 steps. */
+/**
+ * Share of rays that are blocked where the depth buffer cannot tell: behind the assumed
+ * thickness of a surface, and past the edge of the screen. Counting them as open makes AO
+ * too bright. Ray tracing Bistro gives about 0.15 to 0.45 and 0.15 to 0.2. The second is
+ * set lower because open scenes have nothing out there.
+ */
+const BLOCKED_BEHIND = 0.25
+const BLOCKED_OFFSCREEN = 0.1
+
+/** Sky visibility for one half-res pixel: 2 slices, 2 sides, 10 steps. */
 export const vbaoPackedTraceFn = wgslFn(
   `
 fn vbaoPackedTrace(tiles: texture_2d<u32>, halfPixel: vec2<f32>, pixel: vec2<f32>, P: vec3<f32>, N: vec3<f32>, fullSize: vec2<f32>, proj: vec4<f32>, radius: f32, thickness: f32) -> f32 {
@@ -131,6 +140,8 @@ fn vbaoPackedTrace(tiles: texture_2d<u32>, halfPixel: vec2<f32>, pixel: vec2<f32
     let cg = max(dot(Q, V), 1e-5);
     let total = cg + sg * atan2(sg, cg);
     var mask = 0u;
+    var maybe = 0u;
+    var lost = vec2<f32>(0.0);
     for (var side = 0; side < 2; side++) {
       let toward = select(-1.0, 1.0, side == 0);
       let dir = S * toward;
@@ -138,11 +149,11 @@ fn vbaoPackedTrace(tiles: texture_2d<u32>, halfPixel: vec2<f32>, pixel: vec2<f32
       let ndc = end.xy * proj.xy / max(-end.z, 1e-4) - proj.zw;
       let goal = (ndc * vec2<f32>(0.5, -0.5) + 0.5) * fullSize - 0.5;
       let jitter = fract(shift + f32(i) * 0.5 + f32(side) * 0.25);
-      for (var j = 0; j < 12; j++) {
+      for (var j = 0; j < 10; j++) {
         if (mask == 0xffffffffu) { break; }
-        let t = (f32(j) + jitter) / 12.0;
+        let t = (f32(j) + jitter) / 10.0;
         let at = mix(pixel, goal, t * sqrt(t));
-        if (any(at < vec2<f32>(-0.5)) || any(at > fullSize - 0.5)) { continue; }
+        if (any(at < vec2<f32>(-0.5)) || any(at > fullSize - 0.5)) { lost[side] += 1.0 / 10.0; continue; }
         let h = clamp(vec2<i32>(floor((at + 0.5) * 0.5)), vec2<i32>(0), halfSize - 1);
         if (all(h == home)) { continue; }
         let cell = h >> vec2<u32>(2u);
@@ -158,6 +169,16 @@ fn vbaoPackedTrace(tiles: texture_2d<u32>, halfPixel: vec2<f32>, pixel: vec2<f32
         let y = dot(D, V);
         let a = vbaoPackedArea(x, y, sg, cg, total);
         let b = vbaoPackedArea(x + k * x, y + k * (y - far), sg, cg, total);
+        // The same view ray from the back of the sample to where it leaves the AO radius.
+        let w = dot(D, X) * inverseSqrt(dot(X, X));
+        let s = sqrt(max(w * w - d2 + radius * radius, 0.0)) - w;
+        if (s > thickness) {
+          let r = s * inverseSqrt(dot(X, X));
+          let c = vbaoPackedArea(x + r * x, y + r * (y - far), sg, cg, total);
+          let m0 = u32(clamp(ceil(min(b, c) * 32.0 - 0.5), 0.0, 32.0));
+          let m1 = u32(clamp(floor(max(b, c) * 32.0 - 0.5) + 1.0, 0.0, 32.0));
+          if (m1 > m0) { maybe |= (0xffffffffu >> (32u - (m1 - m0))) << m0; }
+        }
         let u0 = min(a, b);
         let u1 = max(a, b);
         let wide = (u1 - u0) * 32.0;
@@ -170,7 +191,11 @@ fn vbaoPackedTrace(tiles: texture_2d<u32>, halfPixel: vec2<f32>, pixel: vec2<f32
         }
       }
     }
-    open += (1.0 - f32(countOneBits(mask)) / 32.0) * len * total;
+    // Sectors below split belong to side 1.
+    let split = u32(clamp(round(vbaoPackedArea(0.0, 1.0, sg, cg, total) * 32.0), 0.0, 32.0));
+    let low = select(0xffffffffu >> (32u - split), 0u, split == 0u);
+    let free = vec2<f32>(f32(countOneBits(~mask & ~low)), f32(countOneBits(~mask & low)));
+    open += (1.0 - (f32(countOneBits(mask)) + ${BLOCKED_BEHIND} * f32(countOneBits(maybe & ~mask)) + ${BLOCKED_OFFSCREEN} * dot(free, lost)) / 32.0) * len * total;
     mass += len * total;
   }
   return open / max(mass, 1e-4);

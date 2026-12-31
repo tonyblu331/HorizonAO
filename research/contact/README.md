@@ -317,6 +317,24 @@ with the final design. Per-scene errors are in [fresh-cheaper.json](fresh-cheape
 - Software time in the procedural city at 1280 × 720: 429 ms, was 721. The shipped
   default took 536 and CORTAO 213. This is a CPU renderer, not a GPU result.
 
+## Raw AO, no contrast
+
+Contrast is an exponent applied after AO. It darkens without finding occlusion, so it
+does not belong in a score. Packed now defaults to contrast 1 and counts directions the
+depth buffer cannot judge as partly blocked. See [limits](../bistro/README.md#limits-of-a-depth-buffer).
+The two constants were tuned on Bistro and seeds 201 to 208. Seeds 501 to 508 were first
+scored with the final design. Per-scene errors are in [fresh-raw.json](fresh-raw.json).
+
+| Seeds 501 to 508, all without a curve | RMSE ↓ | Thin objects ↓ | Reprojected error change ↓ |
+| --- | ---: | ---: | ---: |
+| Packed | .0719 | .1001 | .0193 |
+| Packed, before | .0755 | .1074 | .0194 |
+| CORTAO 0.6.0, full resolution | .0905 | .1790 | .0232 |
+| `VBAONode`, contrast 1 | .1492 | .2264 | .0481 |
+| N8AO, intensity 1 | .1595 | .2704 | .0121 |
+
+Packed improved overall on 5 of 8 scenes and on thin objects on 7 of 8.
+
 ## Deciding
 
 After `holdout.sh`, run on a physical GPU:

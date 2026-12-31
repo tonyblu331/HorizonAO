@@ -13,13 +13,17 @@ import { N8AONode } from 'n8ao-webgpu'
 import { VBAONode, VBAOPackedNode } from '@horizonao/core'
 import { createSsaoScalar } from '../scenes/aoPipelines'
 
-/** Meters. Every method gets the same one. The other settings are each method's own. */
+/**
+ * Meters. Every method gets the same one, and none gets a contrast curve or extra
+ * intensity: those darken the picture without finding occlusion. The other settings are
+ * each method's own.
+ */
 export const AO_RADIUS = 1.25
 
 export const AO_METHODS = {
   off: { label: 'No AO', detail: 'The scene alone' },
-  horizon: { label: 'HorizonAO', detail: 'Default settings, half resolution' },
-  packed: { label: 'HorizonAO Packed', detail: 'Prototype, half resolution, contrast 1' },
+  horizon: { label: 'HorizonAO', detail: 'Default samples, half resolution' },
+  packed: { label: 'HorizonAO Packed', detail: 'Prototype, half resolution' },
   cortao: { label: 'CORTAO', detail: 'cortao.js 0.6.0 defaults, half resolution, no history' },
   n8ao: { label: 'N8AO', detail: 'WebGPU port, 16 samples, full resolution' },
   gtao: { label: 'GTAO', detail: 'three.js node and its denoiser, full resolution' },
@@ -57,14 +61,12 @@ export function createAoComparison(
 
   const build: Record<AoMethod, () => Scalar> = {
     off: () => float(1),
-    horizon: () => own(new VBAONode(depth, normal, camera, { radius: AO_RADIUS })).getTextureNode().r,
-    packed: () =>
+    horizon: () =>
       own(
-        new VBAOPackedNode(depth, normal, camera, {
-          radius: AO_RADIUS,
-          advanced: { contrast: 1 },
-        }),
+        new VBAONode(depth, normal, camera, { radius: AO_RADIUS, advanced: { contrast: 1 } }),
       ).getTextureNode().r,
+    packed: () =>
+      own(new VBAOPackedNode(depth, normal, camera, { radius: AO_RADIUS })).getTextureNode().r,
     cortao: () => {
       const node = own(new CortaoNode(depth, () => camera))
       node.radius.value = AO_RADIUS
@@ -89,6 +91,8 @@ export function createAoComparison(
       Object.assign(node.configuration, {
         aoSamples: 16,
         aoRadius: AO_RADIUS,
+        // An exponent on AO. Its default is 5.
+        intensity: 1,
         distanceFalloff: 1,
         screenSpaceRadius: false,
         denoiseIterations: 2,
@@ -116,15 +120,17 @@ export function createAoComparison(
         camera,
         radius: AO_RADIUS,
         bias: 0.02,
-        intensity: 1.25,
+        intensity: 1,
         sampleCount: 16,
       })
-      return (own(rtt(vec4(value as never, 0, 0, 1) as never) as never) as unknown as { r: Scalar }).r
+      return (own(rtt(vec4(value as never, 0, 0, 1) as never) as never) as unknown as { r: Scalar })
+        .r
     },
   }
   const built = new Map<AoMethod, Scalar>()
   const accessibility = (method: AoMethod): Scalar => {
-    const found = built.get(method) ?? (depth.r.lessThan(1).select(build[method](), 1) as unknown as Scalar)
+    const found =
+      built.get(method) ?? (depth.r.lessThan(1).select(build[method](), 1) as unknown as Scalar)
     built.set(method, found)
     return found
   }
@@ -152,7 +158,8 @@ export function createAoComparison(
   }
 
   const { device } = renderer.backend as unknown as { device: GPUDevice }
-  const { nodeFrame } = (renderer as unknown as { _nodes: { nodeFrame: { update: () => void } } })._nodes
+  const { nodeFrame } = (renderer as unknown as { _nodes: { nodeFrame: { update: () => void } } })
+    ._nodes
   const batch = async (method: AoMethod, count: number) => {
     const from = performance.now()
     for (let i = 0; i < count; i += 1) {

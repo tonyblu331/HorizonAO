@@ -99,7 +99,9 @@ async function start(): Promise<void> {
   scenePass.setMRT(mrt({ output, normal: normalView }))
   const depth = scenePass.getTextureNode('depth')
   const normal = scenePass.getTextureNode('normal')
-  const base = new VBAONode(depth as never, normal as never, camera)
+  const base = new VBAONode(depth as never, normal as never, camera, {
+    advanced: { contrast: 1 },
+  })
   const packed = new VBAOPackedNode(depth as never, normal as never, camera)
   const baseAo = base.getTextureNode()
   const packedAo = packed.getTextureNode()

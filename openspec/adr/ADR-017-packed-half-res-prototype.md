@@ -13,9 +13,10 @@ The default half-res path has two costs that limit it: noise and banding from to
 Add `VBAOPackedNode` beside `VBAONode`.
 
 1. Pack 16 half-res depths into one RGBA32Uint texel.
-2. Trace 2 slices x 12 steps per half-res pixel, rotated over a 4x4 block. That is 48 samples, the same as 3x8.
+2. Trace 2 slices x 10 steps per half-res pixel, rotated over a 4x4 block. That is 40 samples against 48 for 3x8. Count directions hidden behind a surface as 25% blocked and directions past the screen edge as 10% blocked.
 3. Blend the 16 rotations at half res in a 4x4 window, held to each pixel's own plane and facing. The trace pass writes 16 normals of 8 bits into a second RGBA32Uint texel for this. The blend writes one more RGBA32Uint texel per 16 pixels.
 4. Upsample from the four nearest half-res pixels, weighed by plane, depth and facing.
+5. Default to contrast 1. A contrast curve is a look, never part of a score.
 
 ## Memory
 
@@ -34,7 +35,7 @@ Both include the final texture: R16F for the default, R8 for packed. Packed AO i
 - Uses the projected-area kernel, so the look differs from the default at equal settings.
 - Each packed read is 128 bits against 32 for a depth read.
 - Normals in the blend cost 4 bytes per 16 full-res pixels. Without them, faces of thin slats bleed into each other. See `research/contact`.
-- Contrast 1.8, the shared default, still loses to `VBAONode` on thin objects in one scene set. Contrast 1 does not.
+- The 25% and 10% are averages, not facts about a scene. Ray tracing Bistro gave 15 to 45% and 15 to 20%. Open scenes have nothing past the screen edge, so a larger value there made the synthetic scenes worse.
 - The blend first ran at full res with 25 taps and was the most expensive pass in software. At half res, packed takes about 40% less time there. Thin-object error on unseen scenes rises about 4%. See `research/contact`.
 - One slice of 20 steps was cheaper still and scored as well on Bistro. It was rejected because thin-object error on unseen scenes rose 19%.
 - Thin rails can leave faint repeated lines in their shadow.
