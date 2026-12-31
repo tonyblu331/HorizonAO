@@ -18,7 +18,7 @@ Eight scenes, 384x216, three camera steps each. Radius 1, contrast 1, everything
 | --- | ---: | ---: | ---: | ---: |
 | default | 0.1715 | 0.2357 | 0.2296 | 0.0548 |
 | area | 0.1542 | 0.1631 | 0.1978 | 0.0556 |
-| packed | 0.1107 | 0.1306 | 0.1698 | 0.0162 |
+| packed | 0.1099 | 0.1304 | 0.1698 | 0.0175 |
 
 `scene.cpp` writes depth, normals and ray-traced AO. `score.cpp` compares. The scores say nothing about speed.
 Open `/packed.html` in the demo to time both modes on a real GPU.

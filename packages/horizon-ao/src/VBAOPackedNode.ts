@@ -1,5 +1,4 @@
 import {
-  HalfFloatType,
   NearestFilter,
   NoColorSpace,
   NodeMaterial,
@@ -10,6 +9,7 @@ import {
   RenderTarget,
   RendererUtils,
   TempNode,
+  UnsignedByteType,
   UnsignedIntType,
   Vector2,
   Vector4,
@@ -28,6 +28,7 @@ import {
   floor,
   getViewPosition,
   int,
+  ivec2,
   logarithmicDepthToViewZ,
   max,
   min,
@@ -55,9 +56,13 @@ import {
 } from './vbaoConstants'
 import {
   VBAO_TILE_SPAN,
-  vbaoPackedResolveFn,
+  vbaoPackedBlendFn,
   vbaoPackedTraceFn,
+  vbaoPackedUpsampleFn,
+  vbaoPackedViewFn,
+  vbaoTileDepthDecodeFn,
   vbaoTileDepthEncodeFn,
+  vbaoTileNormalDecodeFn,
   vbaoTileNormalEncodeFn,
 } from './vbaoPackedKernel'
 import { type Node, type SampleableNode } from './vbaoUtils'
@@ -68,7 +73,7 @@ const drawingSize = new Vector2()
 /** Bytes held by the packed path at one output size. The final AO texture is included. */
 export function estimateVbaoPackedBytes(width: number, height: number): number {
   const tiles = Math.ceil(width / VBAO_TILE_SPAN) * Math.ceil(height / VBAO_TILE_SPAN)
-  return tiles * 16 * 3 + width * height * 2
+  return tiles * 16 * 4 + width * height
 }
 
 /** Bytes held by the default half-res path: RG16F raw plus the R16F full-res resolve. */
@@ -98,13 +103,14 @@ function createTileTarget(...names: string[]): RenderTarget {
 /**
  * Experimental half-res VBAO that stores 16 pixels per texel.
  *
- * Same visibility bitmask and the same 48 samples per half-res pixel as the
- * default 3x8 path. What changes is the layout:
+ * Same visibility bitmask as the default path, and the same 48 samples per half-res
+ * pixel. What changes is the layout:
  *
  * 1. pack: 16 half-res depths go into one RGBA32Uint texel
  * 2. trace: 2 slices x 12 steps, rotated over a 4x4 block, 16 AO bytes per texel,
  *    and 16 normals of 8 bits in a second one
- * 3. resolve: a depth and normal aware blend that brings the rotations together
+ * 3. blend: a depth and normal aware mix that brings the rotations together
+ * 4. resolve: four taps to full resolution
  *
  * It holds less memory than the default path and keeps no history. It has no
  * receiver confidence, so softness, polish and temporal stay on `VBAONode`.
@@ -134,10 +140,12 @@ export class VBAOPackedNode extends TempNode<'float'> {
 
   private readonly depthTiles = createTileTarget('VBAO.Packed.Depth')
   private readonly aoTiles = createTileTarget('VBAO.Packed.Trace', 'VBAO.Packed.Normal')
+  private readonly blendTiles = createTileTarget('VBAO.Packed.Blend')
+  private readonly blendMaterial = new NodeMaterial()
   private readonly output = new RenderTarget(1, 1, {
     depthBuffer: false,
     format: RedFormat,
-    type: HalfFloatType,
+    type: UnsignedByteType,
   })
   private readonly packMaterial = new NodeMaterial()
   private readonly traceMaterial = new NodeMaterial()
@@ -168,8 +176,12 @@ export class VBAOPackedNode extends TempNode<'float'> {
     this.output.texture.colorSpace = NoColorSpace
     this.packMaterial.name = 'VBAOPackedDepth'
     this.traceMaterial.name = 'VBAOPackedTrace'
+    this.blendMaterial.name = 'VBAOPackedBlend'
     this.resolveMaterial.name = 'VBAOPackedResolve'
-    this.outputTextureNode = passTexture(this as never, this.output.texture) as unknown as TextureNode
+    this.outputTextureNode = passTexture(
+      this as never,
+      this.output.texture,
+    ) as unknown as TextureNode
   }
 
   getTextureNode(): TextureNode {
@@ -184,6 +196,7 @@ export class VBAOPackedNode extends TempNode<'float'> {
     this.fullSize.value.set(fullWidth, fullHeight)
     this.depthTiles.setSize(tilesX, tilesY)
     this.aoTiles.setSize(tilesX, tilesY)
+    this.blendTiles.setSize(tilesX, tilesY)
     this.output.setSize(fullWidth, fullHeight)
   }
 
@@ -200,6 +213,7 @@ export class VBAOPackedNode extends TempNode<'float'> {
     const passes = [
       [this.packMaterial, this.depthTiles, 'VBAO.Packed.Depth'],
       [this.traceMaterial, this.aoTiles, 'VBAO.Packed.Trace'],
+      [this.blendMaterial, this.blendTiles, 'VBAO.Packed.Blend'],
       [this.resolveMaterial, this.output, 'VBAO.Packed.Resolve'],
     ] as const
     for (const [material, target, name] of passes) {
@@ -219,6 +233,7 @@ export class VBAOPackedNode extends TempNode<'float'> {
     const tilesAo = texture(this.aoTiles.textures[0]) as any
     const tilesNormal = texture(this.aoTiles.textures[1]) as any
 
+    const tilesBlend = texture(this.blendTiles.texture) as any
     const sampleDepth = (uvCoord: any) => {
       const d = (this.depthNode as any).sample(uvCoord).r
       if (builder.renderer.logarithmicDepthBuffer === true) {
@@ -232,14 +247,18 @@ export class VBAOPackedNode extends TempNode<'float'> {
     const pixelUv = (pixel: any) => pixel.add(vec2(0.5)).div(fullSize)
     // Half-res pixel to full-res pixel. The checkered offset visits every row and column.
     const fullPixel = (half: any) =>
-      min(
-        half.mul(2).add(vec2(half.y.mod(2), half.x.mod(2))),
-        fullSize.sub(vec2(1)),
-      )
+      min(half.mul(2).add(vec2(half.y.mod(2), half.x.mod(2))), fullSize.sub(vec2(1)))
     const blockPixel = (i: any) =>
       floor(screenCoordinate.xy)
         .mul(4)
         .add(vec2(float(bitAnd(i, int(3))), float(shiftRight(i, uint(2)))))
+
+    const storeByte = (tile: any, i: any, byte: any) =>
+      tile
+        .element(shiftRight(i, uint(2)))
+        .addAssign(byte.shiftLeft(uint(bitAnd(i, int(3))).mul(uint(8))))
+    const storeUnit = (tile: any, i: any, value: any) =>
+      storeByte(tile, i, uint(floor(value.clamp(0, 1).mul(255).add(0.5))))
 
     this.packMaterial.fragmentNode = (outputStruct as any)(
       (Fn as any)(() => {
@@ -249,15 +268,19 @@ export class VBAOPackedNode extends TempNode<'float'> {
         const z3 = vec4(0).toVar('vbaoPackZ3')
         const rows = [z0, z1, z2, z3]
         for (let i = 0; i < 16; i += 1) {
-          const p = pixelUv(fullPixel(floor(screenCoordinate.xy).mul(4).add(vec2(i & 3, i >> 2))))
+          const p = pixelUv(
+            fullPixel(
+              floor(screenCoordinate.xy)
+                .mul(4)
+                .add(vec2(i & 3, i >> 2)),
+            ),
+          )
           const depth = sampleDepth(p)
           const row = rows[i >> 2] as any
           const lane = ['x', 'y', 'z', 'w'][i & 3] as string
           // Zero marks the sky.
           row[lane].assign(
-            depth
-              .greaterThanEqual(float(1))
-              .select(float(0), viewPosition(p, depth).z.negate()),
+            depth.greaterThanEqual(float(1)).select(float(0), viewPosition(p, depth).z.negate()),
           )
         }
         return (vbaoTileDepthEncodeFn as any)({ z0, z1, z2, z3 })
@@ -273,40 +296,78 @@ export class VBAOPackedNode extends TempNode<'float'> {
           this.thickness,
           this.radius.mul(float(VBAO_CONTACT_THICKNESS_RADIUS_RATIO)),
         ).toVar('vbaoPackedThickness')
-        ;(Loop as any)({ start: int(0), end: int(16), type: 'int', condition: '<' }, ({ i }: any) => {
-          const half = blockPixel(i).toVar('vbaoTraceHalf')
-          const pixel = fullPixel(half).toVar('vbaoTracePixel')
-          const p = pixelUv(pixel).toVar('vbaoTraceUv')
-          const depth = sampleDepth(p).toVar('vbaoTraceDepth')
-          const access = float(1).toVar('vbaoTraceAccess')
-          const word = shiftRight(i, uint(2))
-          const shift = uint(bitAnd(i, int(3))).mul(uint(8))
-          If(depth.lessThan(float(1)), () => {
-            const N = (this.normalNode as any).sample(p).rgb.normalize().toVar('vbaoTraceNormal')
-            packedNormal
-              .element(word)
-              .addAssign((vbaoTileNormalEncodeFn as any)({ n: N }).shiftLeft(shift))
-            const raw = (vbaoPackedTraceFn as any)({
-              tiles: tilesDepth,
-              halfPixel: half,
-              pixel,
-              P: viewPosition(p, depth),
-              N,
-              fullSize,
-              proj: this.projection,
-              radius: this.radius,
-              thickness: baseThickness,
+        ;(Loop as any)(
+          { start: int(0), end: int(16), type: 'int', condition: '<' },
+          ({ i }: any) => {
+            const half = blockPixel(i).toVar('vbaoTraceHalf')
+            const pixel = fullPixel(half).toVar('vbaoTracePixel')
+            const p = pixelUv(pixel).toVar('vbaoTraceUv')
+            const depth = sampleDepth(p).toVar('vbaoTraceDepth')
+            const access = float(1).toVar('vbaoTraceAccess')
+            If(depth.lessThan(float(1)), () => {
+              const N = (this.normalNode as any).sample(p).rgb.normalize().toVar('vbaoTraceNormal')
+              storeByte(packedNormal, i, (vbaoTileNormalEncodeFn as any)({ n: N }))
+              const raw = (vbaoPackedTraceFn as any)({
+                tiles: tilesDepth,
+                halfPixel: half,
+                pixel,
+                P: viewPosition(p, depth),
+                N,
+                fullSize,
+                proj: this.projection,
+                radius: this.radius,
+                thickness: baseThickness,
+              })
+              access.assign(
+                float(1).sub(float(1).sub(raw.clamp(0, 1).pow(this.contrast)).mul(this.strength)),
+              )
             })
-            access.assign(
-              float(1).sub(float(1).sub(raw.clamp(0, 1).pow(this.contrast)).mul(this.strength)),
-            )
-          })
-          const byte = uint(floor(access.clamp(0, 1).mul(255).add(0.5)))
-          packed.element(word).addAssign(byte.shiftLeft(shift))
-        })
+            storeUnit(packed, i, access)
+          },
+        )
         return packed
       })(),
       packedNormal,
+    )
+
+    this.blendMaterial.fragmentNode = (outputStruct as any)(
+      (Fn as any)(() => {
+        const packed = uvec4(0).toVar('vbaoPackedBlended') as any
+        const cell = ivec2(floor(screenCoordinate.xy) as any)
+        const depths = tilesDepth.load(cell).toVar('vbaoBlendDepths')
+        const normals = tilesNormal.load(cell).toVar('vbaoBlendNormals')
+        ;(Loop as any)(
+          { start: int(0), end: int(16), type: 'int', condition: '<' },
+          ({ i }: any) => {
+            const half = blockPixel(i).toVar('vbaoBlendHalf')
+            const z = (vbaoTileDepthDecodeFn as any)({ tile: depths, i: uint(i) }).toVar(
+              'vbaoBlendZ',
+            )
+            const access = float(1).toVar('vbaoBlendAccess')
+            If(z.greaterThan(float(0)), () => {
+              access.assign(
+                (vbaoPackedBlendFn as any)({
+                  depthTiles: tilesDepth,
+                  aoTiles: tilesAo,
+                  normalTiles: tilesNormal,
+                  halfPixel: half,
+                  P: (vbaoPackedViewFn as any)({
+                    pixel: fullPixel(half),
+                    depth: z,
+                    fullSize,
+                    proj: this.projection,
+                  }),
+                  N: (vbaoTileNormalDecodeFn as any)({ tile: normals, i: uint(i) }),
+                  fullSize,
+                  proj: this.projection,
+                }),
+              )
+            })
+            storeUnit(packed, i, access)
+          },
+        )
+        return packed
+      })(),
     )
 
     this.resolveMaterial.fragmentNode = (Fn as any)(() => {
@@ -316,9 +377,9 @@ export class VBAOPackedNode extends TempNode<'float'> {
       const result = float(1).toVar('vbaoPackedResult')
       If(depth.lessThan(float(1)), () => {
         result.assign(
-          (vbaoPackedResolveFn as any)({
+          (vbaoPackedUpsampleFn as any)({
             depthTiles: tilesDepth,
-            aoTiles: tilesAo,
+            aoTiles: tilesBlend,
             normalTiles: tilesNormal,
             pixel: floor(screenCoordinate.xy),
             P: viewPosition(p, depth),
@@ -331,19 +392,22 @@ export class VBAOPackedNode extends TempNode<'float'> {
       return vec4(result, 0, 0, 1)
     })()
 
-    for (const material of [this.packMaterial, this.traceMaterial, this.resolveMaterial]) {
+    for (const material of this.materials()) {
       material.needsUpdate = true
     }
     return this.outputTextureNode
   }
 
+  private materials(): NodeMaterial[] {
+    return [this.packMaterial, this.traceMaterial, this.blendMaterial, this.resolveMaterial]
+  }
+
   dispose(): void {
     this.depthTiles.dispose()
     this.aoTiles.dispose()
+    this.blendTiles.dispose()
     this.output.dispose()
-    this.packMaterial.dispose()
-    this.traceMaterial.dispose()
-    this.resolveMaterial.dispose()
+    for (const material of this.materials()) material.dispose()
     super.dispose()
   }
 }

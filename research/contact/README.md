@@ -296,6 +296,27 @@ Per-scene errors are in [fresh-slats.json](fresh-slats.json).
 - Cost in software at 1280 × 720, three alternating rounds: 1.48 times the shipped
   default, up from 1.33. The timing tables below predate the fix.
 
+## Cheaper packed blend
+
+The packed scores above this section used a 25-tap blend at full resolution. Packed now
+blends in a 4 × 4 window at half resolution, then upsamples from four pixels. It was
+tuned on Bistro and on seeds 201 to 208. Seeds 301 to 308 rejected a one-slice version,
+whose thin-object error rose from .1252 to .1491. Seeds 401 to 408 were first scored
+with the final design. Per-scene errors are in [fresh-cheaper.json](fresh-cheaper.json).
+
+| Seeds 401 to 408 | RMSE ↓ | Thin objects ↓ | Reprojected error change ↓ |
+| --- | ---: | ---: | ---: |
+| Shipped default | .1798 | .2084 | .0671 |
+| Packed, contrast 1 | .0791 (8) | .1276 (8) | .0185 (8) |
+| Packed, contrast 1, before | .0792 (8) | .1226 (8) | .0166 (8) |
+| Packed, contrast 1.8 | .0840 (8) | .1762 (7) | .0224 (8) |
+| Packed, contrast 1.8, before | .0829 (8) | .1671 (7) | .0201 (8) |
+| CORTAO 0.6.0, full resolution | .0914 (8) | .1974 (6) | .0222 (8) |
+
+- At contrast 1 overall error is unchanged. Thin objects lose 4% and motion 11%.
+- Software time in the procedural city at 1280 × 720: 429 ms, was 721. The shipped
+  default took 536 and CORTAO 213. This is a CPU renderer, not a GPU result.
+
 ## Deciding
 
 After `holdout.sh`, run on a physical GPU:

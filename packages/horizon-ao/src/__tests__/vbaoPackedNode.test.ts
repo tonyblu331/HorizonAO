@@ -9,6 +9,7 @@ import {
   estimateVbaoPackedBytes,
 } from '../index'
 import nodeSource from '../VBAOPackedNode.ts?raw'
+import kernelSource from '../vbaoPackedKernel.ts?raw'
 
 const inputs = [float(1) as never, float(1) as never] as const
 
@@ -27,11 +28,15 @@ describe('VBAOPackedNode', () => {
   it('matches the render targets it really allocates', () => {
     const node = new VBAOPackedNode(...inputs, new PerspectiveCamera())
     node.setSize(1920, 1080)
-    const { depthTiles, aoTiles, output } = node as unknown as Record<string, RenderTarget>
+    const { depthTiles, aoTiles, blendTiles, output } = node as unknown as Record<
+      string,
+      RenderTarget
+    >
     const bytes = [
       [depthTiles, 16],
       [aoTiles, 16],
-      [output, 2],
+      [blendTiles, 16],
+      [output, 1],
     ].reduce((sum, [target, size]) => {
       const { width, height, textures } = target as RenderTarget
       return sum + width * height * textures.length * (size as number)
@@ -56,24 +61,16 @@ describe('VBAOPackedNode', () => {
 })
 
 describe('4x4 rotation blend', () => {
-  // The resolve weighs each half-res pixel by a flat-topped tent of half width 2.5.
-  // Pixels four apart share a rotation, so their weights must add up to the same total.
-  const weigh = (offset: number, halfWidth: number) =>
-    [0, 1, 2, 3].map((turn) => {
-      let sum = 0
-      for (let i = -8; i <= 8; i += 1) {
-        if (((i % 4) + 4) % 4 !== turn) continue
-        sum += Math.max(0, Math.min(1, halfWidth - Math.abs(i - offset)))
-      }
-      return sum
-    })
-
-  it.each([-0.25, 0.25, 0.1, 0.5])('gives every rotation the same say at offset %f', (offset) => {
-    for (const sum of weigh(offset, 2.5)) expect(sum).toBeCloseTo(1, 12)
-  })
-
-  it('would not at half width 2', () => {
-    const sums = weigh(0.25, 2)
-    expect(Math.max(...sums) - Math.min(...sums)).toBeGreaterThan(0.1)
+  // Rotations repeat every four half-res pixels, so the window must be exactly four wide.
+  // Any other width gives some directions more say than others.
+  it('reads every rotation once', () => {
+    const blend = kernelSource.slice(kernelSource.indexOf('fn vbaoPackedBlend('))
+    const last = Number(blend.match(/min\(min\(corner \+ 3, first \+ (\d+)\)/)?.[1])
+    for (const first of [-1, 0, 6, 11]) {
+      const seen = new Set<number>()
+      for (let i = first; i <= first + last; i += 1) seen.add(((i % 4) + 4) % 4)
+      expect(last + 1).toBe(4)
+      expect(seen.size).toBe(4)
+    }
   })
 })
