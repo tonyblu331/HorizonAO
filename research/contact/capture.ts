@@ -90,10 +90,10 @@ globalThis.capture = async (
       ...(variant === 'shippedLinear' ? { advanced: { contrast: 1 } } : {}),
     })
   } else if (variant.startsWith('packed')) {
-    // Prototype from the packed-half-res-ao branch. packedLinear drops the 1.8 contrast.
+    // packed adds the 1.8 contrast of VBAONode. packedLinear is the node's own default.
     node = new VBAOPackedNode(depth, normal, cam, {
       radius,
-      ...(variant === 'packedLinear' ? { advanced: { contrast: 1 } } : {}),
+      advanced: { contrast: variant === 'packedLinear' ? 1 : 1.8 },
     })
   } else if (variant === 'gtao') {
     node = ao(depth, normal, cam)

@@ -50,9 +50,19 @@ describe('VBAOPackedNode', () => {
     const camera = new PerspectiveCamera()
     const packed = new VBAOPackedNode(...inputs, camera, { radius: 99 })
     const standard = new VBAONode(...inputs, camera, { radius: 99 })
-    for (const key of ['radius', 'thickness', 'strength', 'contrast'] as const) {
+    for (const key of ['radius', 'thickness', 'strength'] as const) {
       expect(packed[key].value).toBe(standard[key].value)
     }
+  })
+
+  it('applies no contrast curve unless asked', () => {
+    const camera = new PerspectiveCamera()
+    const contrast = (options?: object) =>
+      new VBAOPackedNode(...inputs, camera, options).contrast.value
+    expect(contrast()).toBe(1)
+    expect(contrast({ advanced: { thickness: 0.2 } })).toBe(1)
+    expect(contrast({ advanced: { contrast: 1.8 } })).toBe(1.8)
+    expect(contrast({ contrast: 1.5 })).toBe(1.5)
   })
 
   it('refuses cameras it cannot rebuild positions for', () => {

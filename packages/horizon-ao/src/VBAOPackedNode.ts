@@ -100,15 +100,28 @@ function createTileTarget(...names: string[]): RenderTarget {
   return target
 }
 
+/** `VBAONode` defaults to contrast 1.8. This node applies a curve only when asked to. */
+function withRawContrast(options: VBAONodeOptions): VBAONodeOptions {
+  const { contrast, scale } = options as { contrast?: number; scale?: number }
+  return {
+    ...options,
+    advanced: {
+      ...options.advanced,
+      contrast: options.advanced?.contrast ?? contrast ?? scale ?? 1,
+    },
+  }
+}
+
 /**
  * Experimental half-res VBAO that stores 16 pixels per texel.
  *
- * Same visibility bitmask as the default path, and the same 48 samples per half-res
- * pixel. What changes is the layout:
+ * Same visibility bitmask as the default path, with 40 samples per half-res pixel
+ * instead of 48. Contrast defaults to 1, so what comes out is AO with no curve on top.
  *
  * 1. pack: 16 half-res depths go into one RGBA32Uint texel
- * 2. trace: 2 slices x 12 steps, rotated over a 4x4 block, 16 AO bytes per texel,
- *    and 16 normals of 8 bits in a second one
+ * 2. trace: 2 slices x 10 steps, rotated over a 4x4 block, 16 AO bytes per texel,
+ *    and 16 normals of 8 bits in a second one. Directions the depth buffer cannot
+ *    judge count as partly blocked
  * 3. blend: a depth and normal aware mix that brings the rotations together
  * 4. resolve: four taps to full resolution
  *
@@ -128,7 +141,7 @@ export class VBAOPackedNode extends TempNode<'float'> {
   readonly radius = uniform(VBAO_DEFAULTS.radius)
   readonly thickness = uniform(VBAO_DEFAULTS.thickness)
   readonly strength = uniform(VBAO_DEFAULTS.strength)
-  readonly contrast = uniform(VBAO_DEFAULTS.contrast)
+  readonly contrast = uniform(1)
 
   updateBeforeType = NodeUpdateType.FRAME
 
@@ -162,7 +175,7 @@ export class VBAOPackedNode extends TempNode<'float'> {
     this.normalNode = normalNode as SampleableNode
     this.camera = camera as PerspectiveCamera
 
-    const settings = clampVbaoNodeOptions(options)
+    const settings = clampVbaoNodeOptions(withRawContrast(options))
     this.radius.value = settings.radius
     this.thickness.value = settings.thickness
     this.strength.value = settings.strength
