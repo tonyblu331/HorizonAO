@@ -102,12 +102,17 @@ fn vbaoPackedArea(x: f32, y: f32, sg: f32, cg: f32, total: f32) -> f32 {
 }`)
 
 /**
- * Share of rays that are blocked where the depth buffer cannot tell: behind the assumed
- * thickness of a surface, and past the edge of the screen. Counting them as open makes AO
- * too bright. Ray tracing Bistro gives about 0.15 to 0.45 and 0.15 to 0.2. The second is
- * set lower because open scenes have nothing out there.
+ * Share of rays that are blocked where the depth buffer cannot tell. Counting them all as
+ * open makes AO too bright.
+ * - hidden: goes behind the assumed thickness of a surface and stays there. Ray tracing
+ *   Bistro gives 0.78.
+ * - passed: goes behind a surface, then a later sample shows it in the open, as behind a
+ *   pole. Ray tracing gives 0.18.
+ * - offscreen: leaves the frame. Ray tracing gives 0.15 to 0.2.
+ * All are set lower than traced, which costs less where AO fades with distance.
  */
-const BLOCKED_BEHIND = 0.25
+const BLOCKED_HIDDEN = 0.7
+const BLOCKED_PASSED = 0.1
 const BLOCKED_OFFSCREEN = 0.1
 
 /** Sky visibility for one half-res pixel: 2 slices, 2 sides, 10 steps. */
@@ -125,6 +130,9 @@ fn vbaoPackedTrace(tiles: texture_2d<u32>, halfPixel: vec2<f32>, pixel: vec2<f32
   let reach = radius + thickness;
   let depth = -P.z;
   let far = length(P);
+  // A pixel at depth z lies at z * (pixel * step + first).
+  let step = vec2<f32>(2.0, -2.0) / (fullSize * proj.xy);
+  let first = (vec2<f32>(-1.0, 1.0) + proj.zw) / proj.xy + 0.5 * step;
   var held = vec2<i32>(-1, -1);
   var tile = vec4<u32>(0u);
   var open = 0.0;
@@ -141,8 +149,14 @@ fn vbaoPackedTrace(tiles: texture_2d<u32>, halfPixel: vec2<f32>, pixel: vec2<f32
     let total = cg + sg * atan2(sg, cg);
     var mask = 0u;
     var maybe = 0u;
+    // Of those, the ones a later sample shows to be clear.
+    var passed = 0u;
     var lost = vec2<f32>(0.0);
+    // Sectors below split belong to side 1.
+    let split = u32(clamp(round(vbaoPackedArea(0.0, 1.0, sg, cg, total) * 32.0), 0.0, 32.0));
+    let low = select(0xffffffffu >> (32u - split), 0u, split == 0u);
     for (var side = 0; side < 2; side++) {
+      let sideBits = select(low, ~low, side == 0);
       let toward = select(-1.0, 1.0, side == 0);
       let dir = S * toward;
       let end = P + dir * radius;
@@ -150,7 +164,7 @@ fn vbaoPackedTrace(tiles: texture_2d<u32>, halfPixel: vec2<f32>, pixel: vec2<f32
       let goal = (ndc * vec2<f32>(0.5, -0.5) + 0.5) * fullSize - 0.5;
       let jitter = fract(shift + f32(i) * 0.5 + f32(side) * 0.25);
       for (var j = 0; j < 10; j++) {
-        if (mask == 0xffffffffu) { break; }
+        if ((mask & sideBits) == sideBits) { break; }
         let t = (f32(j) + jitter) / 10.0;
         let at = mix(pixel, goal, t * sqrt(t));
         if (any(at < vec2<f32>(-0.5)) || any(at > fullSize - 0.5)) { lost[side] += 1.0 / 10.0; continue; }
@@ -159,48 +173,56 @@ fn vbaoPackedTrace(tiles: texture_2d<u32>, halfPixel: vec2<f32>, pixel: vec2<f32
         let cell = h >> vec2<u32>(2u);
         if (any(cell != held)) { tile = textureLoad(tiles, cell, 0); held = cell; }
         let z = vbaoTileDepthDecode(tile, u32((h.x & 3) + 4 * (h.y & 3)));
-        if (z < 0.0) { continue; }
-        let X = vbaoPackedView(vbaoPackedFullPixel(h, fullSize), z, fullSize, proj);
+        if (z < 0.0) { passed |= maybe & sideBits; continue; }
+        let X = z * vec3<f32>(vbaoPackedFullPixel(h, fullSize) * step + first, -1.0);
         let D = X - P;
         let d2 = dot(D, D);
         let x = dot(D, S);
-        if (d2 <= 1e-8 || d2 > reach * reach || x * toward <= 0.0 || dot(D, N) < 0.001 * depth) { continue; }
-        let k = min(thickness, sqrt(d2) * 0.95) * inverseSqrt(dot(X, X));
+        if (d2 <= 1e-8 || x * toward <= 0.0) { continue; }
+        if (dot(D, N) < 0.001 * depth) { passed |= maybe & sideBits; continue; }
+        let near = d2 <= reach * reach;
+        let pending = maybe & ~passed & sideBits;
+        if (!near && pending == 0u) { continue; }
         let y = dot(D, V);
         let a = vbaoPackedArea(x, y, sg, cg, total);
+        if (pending != 0u) {
+          let e = u32(round(a * 32.0));
+          let under = select(0xffffffffu >> (32u - e), 0u, e == 0u);
+          passed |= pending & select(~under, under, side == 0);
+        }
+        if (!near) { continue; }
+        let inv = inverseSqrt(dot(X, X));
+        let k = min(thickness, sqrt(d2) * 0.95) * inv;
         let b = vbaoPackedArea(x + k * x, y + k * (y - far), sg, cg, total);
         // The same view ray from the back of the sample to where it leaves the AO radius.
-        let w = dot(D, X) * inverseSqrt(dot(X, X));
+        let w = dot(D, X) * inv;
         let s = sqrt(max(w * w - d2 + radius * radius, 0.0)) - w;
         if (s > thickness) {
-          let r = s * inverseSqrt(dot(X, X));
+          let r = s * inv;
           let c = vbaoPackedArea(x + r * x, y + r * (y - far), sg, cg, total);
-          let m0 = u32(clamp(ceil(min(b, c) * 32.0 - 0.5), 0.0, 32.0));
-          let m1 = u32(clamp(floor(max(b, c) * 32.0 - 0.5) + 1.0, 0.0, 32.0));
+          let m0 = u32(ceil(min(b, c) * 32.0 - 0.5));
+          let m1 = u32(floor(max(b, c) * 32.0 - 0.5) + 1.0);
           if (m1 > m0) { maybe |= (0xffffffffu >> (32u - (m1 - m0))) << m0; }
         }
         let u0 = min(a, b);
         let u1 = max(a, b);
         let wide = (u1 - u0) * 32.0;
         if (wide >= 1.0) {
-          let k0 = u32(clamp(ceil(u0 * 32.0 - 0.5), 0.0, 32.0));
-          let k1 = u32(clamp(floor(u1 * 32.0 - 0.5) + 1.0, 0.0, 32.0));
+          let k0 = u32(ceil(u0 * 32.0 - 0.5));
+          let k1 = u32(floor(u1 * 32.0 - 0.5) + 1.0);
           if (k1 > k0) { mask |= (0xffffffffu >> (32u - (k1 - k0))) << k0; }
         } else if (wide > 1e-5 && fract(jitter + f32(j) * 0.618034) < wide) {
           mask |= 1u << u32(clamp(floor((u0 + u1) * 16.0), 0.0, 31.0));
         }
       }
     }
-    // Sectors below split belong to side 1.
-    let split = u32(clamp(round(vbaoPackedArea(0.0, 1.0, sg, cg, total) * 32.0), 0.0, 32.0));
-    let low = select(0xffffffffu >> (32u - split), 0u, split == 0u);
     let free = vec2<f32>(f32(countOneBits(~mask & ~low)), f32(countOneBits(~mask & low)));
-    open += (1.0 - (f32(countOneBits(mask)) + ${BLOCKED_BEHIND} * f32(countOneBits(maybe & ~mask)) + ${BLOCKED_OFFSCREEN} * dot(free, lost)) / 32.0) * len * total;
+    open += (1.0 - (f32(countOneBits(mask)) + ${BLOCKED_HIDDEN} * f32(countOneBits(maybe & ~mask & ~passed)) + ${BLOCKED_PASSED} * f32(countOneBits(maybe & ~mask & passed)) + ${BLOCKED_OFFSCREEN} * dot(free, lost)) / 32.0) * len * total;
     mass += len * total;
   }
   return open / max(mass, 1e-4);
 }`,
-  [vbaoPackedAreaFn, vbaoTileDepthDecodeFn, vbaoPackedViewFn, vbaoPackedFullPixelFn] as never,
+  [vbaoPackedAreaFn, vbaoTileDepthDecodeFn, vbaoPackedFullPixelFn] as never,
 )
 
 /**

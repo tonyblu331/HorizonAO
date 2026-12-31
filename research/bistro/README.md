@@ -10,8 +10,8 @@ Lower is better. `score.py` writes the full table to [results.json](results.json
 
 | Method | Street | Terrace | Dining room | Mean | Mean with its best curve | Mean grain |
 |---|---:|---:|---:|---:|---:|---:|
-| HorizonAO Packed (prototype) | 0.161 | 0.148 | 0.157 | 0.155 | 0.148 | 0.0088 |
-| HorizonAO Packed, wide frame | 0.157 | 0.144 | 0.145 | 0.149 | 0.142 | 0.0088 |
+| HorizonAO Packed (prototype) | 0.154 | 0.144 | 0.145 | 0.148 | 0.143 | 0.0089 |
+| HorizonAO Packed, wide frame | 0.151 | 0.139 | 0.132 | 0.141 | 0.137 | 0.0089 |
 | GTAO, full resolution | 0.199 | 0.183 | 0.249 | 0.210 | 0.178 | 0.0126 |
 | CORTAO | 0.191 | 0.189 | 0.285 | 0.222 | 0.193 | 0.0072 |
 | HorizonAO, contrast 1 | 0.216 | 0.200 | 0.279 | 0.232 | 0.197 | 0.0237 |
@@ -23,7 +23,7 @@ Lower is better. `score.py` writes the full table to [results.json](results.json
   with 5. Earlier scores left those on, and N8AO then looked as close as Packed.
 - "Best curve" picks, for each view, the exponent that fits the reference best. No real
   user has that answer, but it shows what a curve can fix. Packed stays ahead and needs
-  the smallest one, 1.05 to 1.35.
+  the smallest one, 1.05 to 1.3.
 - `VBAONode` has no filter by default (`softness: 0`) and leaves the most grain.
 - Every method is still too bright, because occluders behind surfaces or outside the
   picture are missing from the depth buffer.
@@ -38,6 +38,9 @@ on them. Its result on unseen scenes is in
 foliage are skipped, and foliage cards block rays as if they were solid.
 
 ## Challenge
+
+Run before the change in [Hidden directions](#hidden-directions), so Packed's numbers
+here and under Wider frame are the older, higher ones.
 
 Six tests meant to break the result above, with pass rules written before the runs. The
 twelve new cameras came from a fixed random rule. In two of them rays hit the backs of
@@ -87,8 +90,40 @@ surfaces taken to be 0.2 m thick. RMSE, mean of the three views:
 
 A plain depth buffer therefore stops near 0.15 unless it guesses. Rays that pass more
 than 0.2 m behind a surface are blocked 8 to 68% of the time, and rays that leave the
-frame 15 to 19%. Counting them all as open is what makes AO too bright. Packed counts
-them as 25% and 10% blocked.
+frame 15 to 19%. Counting them all as open is what makes AO too bright. Packed counted
+them as 25% and 10% blocked until the change below.
+
+## Hidden directions
+
+One share for every hidden direction is wrong nearly everywhere. Of thirteen cues tested
+on rays from twelve training views, one gave almost all of the gain: does the ray come
+back into view? If it goes behind a surface and stays there, it is blocked 78% of the
+time. If a later sample shows it in the open, as behind a pole, 18%. The trace now keeps
+the two apart per pixel and counts them as 70% and 10%.
+
+Values were picked on the training views and seeds 201 to 208. Pass rules were written
+first, and the test set was scored with that design only: twelve new Bistro views and
+synthetic seeds 601 to 608.
+
+| RMSE, lower is better | One share (25%) | Per pixel | CORTAO |
+|---|---:|---:|---:|
+| Bistro, hard radius | 0.120 | 0.116 | 0.148 |
+| Bistro, wide frame | not run | 0.112 | |
+| Bistro, fades by 1 − (d/r)² | 0.110 | 0.109 | 0.126 |
+| Bistro, fades by 1 − d/r | 0.112 | 0.114 | 0.117 |
+| Synthetic scenes | 0.085 | 0.079 | 0.108 |
+| Synthetic, thin objects | 0.131 | 0.124 | 0.178 |
+
+- Better on all twelve Bistro views, and on eleven of twelve against one share raised
+  until the picture is equally dark (0.117). So this is not just a darker picture.
+- With a 1 − d/r fade it is slightly worse, on ten of twelve views. Full-resolution CORTAO
+  (0.104) and GTAO (0.108) lead there.
+- Flicker rises a little: 3% over a 6° turn in Bistro, 4% on the synthetic scenes.
+- Knowing the true answer for every hidden ray would only have cut the training error
+  from 0.098 to 0.093, so little is left to gain here.
+- About 2% slower on a software renderer, after making the rest of the trace cheaper.
+
+Per-view numbers and cameras are in [hidden.json](hidden.json).
 
 ## Wider frame
 
