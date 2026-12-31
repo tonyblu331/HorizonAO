@@ -22,7 +22,10 @@ quality remain open. See [findings](EVIDENCE.md#projected-area-and-regional-visi
    at spacing 0.025.
 3. **Compare against other AO at matched quality.** The timing runner covers
    CORTAO, n8ao and spiral SSAO at full resolution. Report native and reduced
-   resolution separately. Score on held-out scenes that no candidate was chosen on.
+   resolution separately. Quality on scenes that no candidate was chosen on is
+   [done](research/contact/README.md#fresh-scenes): all half-resolution
+   projected-area variants and packed at contrast 1 beat the shipped default.
+   Matched-quality cost still needs step 1.
 4. **Capture motion.** Use the pinned 720p and 1080p scenes and native 1440p
    motion sequences. Test 2 × 12 on disocclusions and thin objects. Compare
    3 × 10 when motion error dominates. Require total GPU AO below 1 ms at 1440p

@@ -46,12 +46,14 @@ root = lambda k, m: float(np.sqrt(np.mean([s[k][m] for s in scenes])))
 for k in methods:
     result["methods"][k] = dict(
         {m: root(k, m) for m in METRICS},
-        scenes_better={m: sum(s[k][m] < s["shipped"][m] for s in scenes) for m in METRICS},
+        scenes_better={
+            m: int(sum(s[k][m] < s["shipped"][m] for s in scenes)) for m in METRICS
+        },
         per_scene={m: [round(float(np.sqrt(s[k][m])), 4) for s in scenes] for m in METRICS},
     )
 base = result["methods"]["shipped"]
 for k, r in result["methods"].items():
-    r["passes"] = all(r[m] < base[m] for m in METRICS)
+    r["passes"] = bool(all(r[m] < base[m] for m in METRICS))
     print(
         f"{k:20s}",
         *(f"{r[m]:.4f} ({r['scenes_better'][m]}/{len(seeds)})" for m in METRICS),
