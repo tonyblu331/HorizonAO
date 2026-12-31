@@ -196,13 +196,13 @@ run covers every candidate.
 | Method | RMSE ↓ | Slats and post ↓ | Reprojected error change ↓ |
 | --- | ---: | ---: | ---: |
 | Shipped default | .1250 | .1586 | .0627 |
-| Packed, contrast 1.8 | .0985 | .1757 | .0244 |
-| Packed, contrast 1 | .0841 | .1645 | .0207 |
+| Packed, contrast 1.8 | .0939 | .1535 | .0236 |
+| Packed, contrast 1 | .0732 | .1038 | .0200 |
 | Projected 4 × 8 `ResPlane` | .0903 | .1254 | .0471 |
 
-Packed is worse than the shipped default on thin geometry here, so `decide.py`
-rejects it. It passes on the eight random scenes of its own branch. `decide.py`
-still prints its GPU time, so the designs can be compared on cost.
+These are the scores after the [thin-object fix](#packed-thin-object-fix). Before it,
+packed scored .1757 and .1645 on slats and post, and `decide.py` rejected it. Both
+contrasts now pass on quality here and wait for hardware timing.
 
 ## Fresh scenes
 
@@ -228,8 +228,8 @@ method beats the shipped default. Per-scene errors are in [fresh.json](fresh.jso
 | --- | ---: | ---: | ---: | --- |
 | Shipped default | .1512 | .1649 | .0652 |  |
 | Shipped default, contrast 1 | .1401 (5) | .2117 (0) | .0435 (8) | no |
-| Packed, contrast 1.8 | .0769 (8) | .1816 (1) | .0190 (8) | no |
-| Packed, contrast 1 | .0789 (8) | .1063 (8) | .0149 (8) | yes |
+| Packed, contrast 1.8 | .0763 (8) | .1895 (1) | .0192 (8) | no |
+| Packed, contrast 1 | .0786 (8) | .1043 (8) | .0153 (8) | yes |
 | 4 × 8 `Res` | .1142 (8) | .1398 (8) | .0271 (8) | yes |
 | 4 × 8 `ResPlane` | .1127 (8) | .1347 (8) | .0187 (8) | yes |
 | 2 × 12 `Res` | .1136 (8) | .1580 (6) | .0433 (8) | yes |
@@ -246,11 +246,10 @@ method beats the shipped default. Per-scene errors are in [fresh.json](fresh.jso
 
 - Every half-resolution projected-area variant holds up, and so do full-resolution
   4 × 8, 2 × 12 and 3 × 10. 2 × 4 fails on thin objects, as on the louvers.
-- Packed depends on contrast. At its default of 1.8 it fails on thin objects in both
-  scene sets. At contrast 1 it holds up here and is below every half-resolution
-  projected-area variant and full-resolution CORTAO on all three. On the louvers it still
-  misses the shipped default on thin geometry (.1645 against .1586), so `decide.py`
-  keeps rejecting it.
+- Packed depends on contrast. At its default of 1.8 it fails on thin objects here. At
+  contrast 1 it holds up and is below every half-resolution projected-area variant and
+  full-resolution CORTAO on all three. The packed rows were rerun after the
+  [thin-object fix](#packed-thin-object-fix), which these scenes helped to choose.
 - That ranking was read off after the run. The rule only compares with the default.
 
 The reference is linear accessibility, which favors contrast 1. Contrast 1.8 is a
@@ -259,6 +258,43 @@ radius 1, with thin objects on 0.8% to 1.7% of pixels. Half the RMS difference
 between the two reference sets is .0049. These seeds are now seen: draw new ones
 with `SEEDS="..." bash fresh.sh` to test a design changed because of this table.
 Nothing here is a cost result.
+
+## Packed thin-object fix
+
+Packed missed the default on the louvers because its full-resolution blend tested
+only the distance to the pixel's plane. Faces of slats thinner than that tolerance
+were averaged together. The trace pass now also stores each normal in 8 bits, and
+the blend skips pixels that face another way.
+
+The louver scene and seeds 101 to 108 were used to find this, so they cannot confirm
+it. Rule, written before scoring: on seeds 201 to 208, which add slats, packed at
+contrast 1 must beat the shipped default on all three errors, and its thin-object
+error must be lower than without the normal test. Seeds 290 to 293 were only used to
+look at the reference image.
+
+It passes. In brackets, the scenes out of eight where the method beats the default.
+Per-scene errors are in [fresh-slats.json](fresh-slats.json).
+
+| Seeds 201 to 208 | RMSE ↓ | Thin objects ↓ | Reprojected error change ↓ |
+| --- | ---: | ---: | ---: |
+| Shipped default | .1916 | .1924 | .0775 |
+| Packed, contrast 1.8 | .0818 (8) | .1803 (5) | .0209 (8) |
+| Packed, contrast 1 | .0743 (8) | .1300 (8) | .0173 (8) |
+| 4 × 8 `ResPlane` | .1024 (8) | .1627 (8) | .0249 (8) |
+| 2 × 12 `ResPlane` | .1046 (8) | .1730 (6) | .0313 (8) |
+| 3 × 10 `ResPlane` | .0974 (8) | .1630 (7) | .0270 (8) |
+| CORTAO 0.6.0, full resolution | .0812 (8) | .1793 (5) | .0222 (8) |
+| Packed, contrast 1, no normal test | .0752 | .1476 (7) | .0169 |
+
+- On the louver scene, thin error at contrast 1 fell from .1645 to .1038.
+- Full-precision normals scored the same as 8 bits (.1040 on the louvers).
+- Tightening the plane test alone, which costs nothing, reached .1215 there.
+- Thickness .30 instead of .20 improved overall error but raised thin error on seeds
+  101 to 108, so the shared default stays.
+- At contrast 1.8 packed passes here and on the louvers, but fails on thin objects on
+  seeds 101 to 108 (.1895 against .1649). Contrast 1 is the safe setting.
+- Cost in software at 1280 × 720, three alternating rounds: 1.48 times the shipped
+  default, up from 1.33. The timing tables below predate the fix.
 
 ## Deciding
 

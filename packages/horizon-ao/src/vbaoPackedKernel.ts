@@ -54,6 +54,25 @@ fn vbaoTileDepthDecode(tile: vec4<u32>, i: u32) -> f32 {
   return exp2(f32(tile.x & 1048575u) / 32768.0 - 16.0 + f32(q) / 62.0 * root * root * 32.0);
 }`)
 
+/** Unit normal to 8 bits: an octahedral map with 4 bits per axis. */
+export const vbaoTileNormalEncodeFn = wgslFn(`
+fn vbaoTileNormalEncode(n: vec3<f32>) -> u32 {
+  var o = n.xy / max(abs(n.x) + abs(n.y) + abs(n.z), 1e-6);
+  if (n.z < 0.0) { o = (1.0 - abs(o.yx)) * select(vec2<f32>(-1.0), vec2<f32>(1.0), o >= vec2<f32>(0.0)); }
+  let q = vec2<u32>(floor(clamp(o * 0.5 + 0.5, vec2<f32>(0.0), vec2<f32>(1.0)) * 15.0 + 0.5));
+  return q.x | (q.y << 4u);
+}`)
+
+/** Normal of pixel i in a tile of sixteen encoded normals. */
+export const vbaoTileNormalDecodeFn = wgslFn(`
+fn vbaoTileNormalDecode(tile: vec4<u32>, i: u32) -> vec3<f32> {
+  let q = tile[i >> 2u] >> (8u * (i & 3u));
+  let o = vec2<f32>(f32(q & 15u), f32((q >> 4u) & 15u)) / 15.0 * 2.0 - 1.0;
+  let z = 1.0 - abs(o.x) - abs(o.y);
+  let fold = vec2<f32>(max(-z, 0.0));
+  return normalize(vec3<f32>(o + select(fold, -fold, o >= vec2<f32>(0.0)), z));
+}`)
+
 /** View position of a full-res pixel. proj holds m00, m11, m02 and m12 of the projection. */
 export const vbaoPackedViewFn = wgslFn(`
 fn vbaoPackedView(pixel: vec2<f32>, depth: f32, fullSize: vec2<f32>, proj: vec4<f32>) -> vec3<f32> {
@@ -141,10 +160,15 @@ fn vbaoPackedTrace(tiles: texture_2d<u32>, halfPixel: vec2<f32>, pixel: vec2<f32
   [fastArea, vbaoTileDepthDecodeFn, vbaoPackedViewFn, vbaoPackedFullPixelFn] as never,
 )
 
-/** Full-res blend of the 4x4 rotations around one pixel, held to its own plane. */
+/**
+ * Full-res blend of the 4x4 rotations around one pixel, held to its own plane.
+ * The plane test alone mixes the faces of slats thinner than its tolerance, so
+ * pixels must also face a similar way. The ramp is wide because stored normals
+ * are only good to a few degrees.
+ */
 export const vbaoPackedResolveFn = wgslFn(
   `
-fn vbaoPackedResolve(depthTiles: texture_2d<u32>, aoTiles: texture_2d<u32>, pixel: vec2<f32>, P: vec3<f32>, N: vec3<f32>, fullSize: vec2<f32>, proj: vec4<f32>) -> f32 {
+fn vbaoPackedResolve(depthTiles: texture_2d<u32>, aoTiles: texture_2d<u32>, normalTiles: texture_2d<u32>, pixel: vec2<f32>, P: vec3<f32>, N: vec3<f32>, fullSize: vec2<f32>, proj: vec4<f32>) -> f32 {
   let halfSize = vec2<i32>(ceil(fullSize * 0.5));
   let center = (pixel + 0.5) * 0.5 - 0.5;
   let first = vec2<i32>(ceil(center - 2.5));
@@ -153,9 +177,9 @@ fn vbaoPackedResolve(depthTiles: texture_2d<u32>, aoTiles: texture_2d<u32>, pixe
   var mass = 0.0;
   var looseSum = 0.0;
   var looseMass = 1e-9;
-  var held = vec2<i32>(-1, -1);
   var depths = vec4<u32>(0u);
   var values = vec4<u32>(0u);
+  var normals = vec4<u32>(0u);
   for (var block = 0; block < 4; block++) {
     let corner = ((first >> vec2<u32>(2u)) + vec2<i32>(block & 1, block >> 1u)) * 4;
     let lo = max(max(corner, first), vec2<i32>(0));
@@ -163,6 +187,7 @@ fn vbaoPackedResolve(depthTiles: texture_2d<u32>, aoTiles: texture_2d<u32>, pixe
     if (any(lo > hi)) { continue; }
     depths = textureLoad(depthTiles, corner >> vec2<u32>(2u), 0);
     values = textureLoad(aoTiles, corner >> vec2<u32>(2u), 0);
+    normals = textureLoad(normalTiles, corner >> vec2<u32>(2u), 0);
     for (var y = lo.y; y <= hi.y; y++) {
       for (var x = lo.x; x <= hi.x; x++) {
         let h = vec2<i32>(x, y);
@@ -178,7 +203,8 @@ fn vbaoPackedResolve(depthTiles: texture_2d<u32>, aoTiles: texture_2d<u32>, pixe
         let loose = area * exp(-2000.0 * near);
         looseSum += loose * ao;
         looseMass += loose;
-        let tight = select(0.0, area * exp(-20000.0 * off * off), near < 0.02);
+        let agree = clamp((dot(vbaoTileNormalDecode(normals, i), N) - 0.5) * 2.5, 0.0, 1.0);
+        let tight = select(0.0, agree * area * exp(-20000.0 * off * off), near < 0.02);
         sum += tight * ao;
         mass += tight;
       }
@@ -187,5 +213,10 @@ fn vbaoPackedResolve(depthTiles: texture_2d<u32>, aoTiles: texture_2d<u32>, pixe
   if (mass > 0.02) { return sum / mass; }
   return (sum + looseSum * 0.02) / (mass + looseMass * 0.02);
 }`,
-  [vbaoTileDepthDecodeFn, vbaoPackedViewFn, vbaoPackedFullPixelFn] as never,
+  [
+    vbaoTileDepthDecodeFn,
+    vbaoTileNormalDecodeFn,
+    vbaoPackedViewFn,
+    vbaoPackedFullPixelFn,
+  ] as never,
 )

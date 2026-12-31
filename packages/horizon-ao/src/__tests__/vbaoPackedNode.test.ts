@@ -1,4 +1,4 @@
-import { OrthographicCamera, PerspectiveCamera } from 'three/webgpu'
+import { OrthographicCamera, PerspectiveCamera, type RenderTarget } from 'three/webgpu'
 import { float } from 'three/tsl'
 import { describe, expect, it } from 'vitest'
 
@@ -27,17 +27,14 @@ describe('VBAOPackedNode', () => {
   it('matches the render targets it really allocates', () => {
     const node = new VBAOPackedNode(...inputs, new PerspectiveCamera())
     node.setSize(1920, 1080)
-    const { depthTiles, aoTiles, output } = node as unknown as Record<
-      string,
-      { width: number; height: number }
-    >
+    const { depthTiles, aoTiles, output } = node as unknown as Record<string, RenderTarget>
     const bytes = [
       [depthTiles, 16],
       [aoTiles, 16],
       [output, 2],
     ].reduce((sum, [target, size]) => {
-      const { width, height } = target as { width: number; height: number }
-      return sum + width * height * (size as number)
+      const { width, height, textures } = target as RenderTarget
+      return sum + width * height * textures.length * (size as number)
     }, 0)
     expect(bytes).toBe(estimateVbaoPackedBytes(1920, 1080))
     expect(nodeSource.match(/new RenderTarget\(/g)).toHaveLength(2)

@@ -72,6 +72,24 @@ export function fresh(seed, view, w, h) {
   for (const y of [0.35, 0.65, 0.95])
     box(fenceX + ((posts - 1) * gap) / 2, y, fenceZ, (posts - 1) * gap, 0.018, 0.018, true)
 
+  // Louvers: flat slats close to the wall. Seeds below 200 were scored without them.
+  if (seed >= 200) {
+    const width = random(0.01, 0.06)
+    const deep = random(0.08, 0.2)
+    const step = random(0.12, 0.2)
+    const turn = random(-0.7, 0.7)
+    const upright = random(0, 1) < 0.5
+    const x = random(-1.8, 0.4)
+    const z = random(-1.7, -1.2)
+    for (let i = count(8, 13); i > 0; i--) {
+      const slat = upright
+        ? box(x + i * step, 0.9, z, width, 1.8, deep, true)
+        : box(x + 0.7, 0.2 + i * step, z, 1.4, width, deep, true)
+      if (upright) slat.rotation.y = turn
+      else slat.rotation.x = turn
+    }
+  }
+
   const cam = new T.PerspectiveCamera(random(38, 55), w / h, 0.1, 50)
   const target = [random(-0.4, 0.4), random(0.4, 0.8), -0.4]
   const start = [random(-1.8, 1.8), random(1, 2.4), random(4, 5)]
