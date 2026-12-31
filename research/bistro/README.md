@@ -116,7 +116,8 @@ synthetic seeds 601 to 608.
 
 - Better on all twelve Bistro views, and on eleven of twelve against one share raised
   until the picture is equally dark (0.117). So this is not just a darker picture.
-- With a 1 − d/r fade it is slightly worse, on ten of twelve views. GTAO (0.108) leads there.
+- With a 1 − d/r fade it is slightly worse, on ten of twelve views. Full-resolution CORTAO
+  (0.104) and GTAO (0.108) lead there.
 - Flicker rises a little: 3% over a 6° turn in Bistro, 4% on the synthetic scenes.
 - Knowing the true answer for every hidden ray would only have cut the training error
   from 0.098 to 0.093, so little is left to gain here.
