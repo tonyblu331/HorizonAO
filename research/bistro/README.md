@@ -10,7 +10,7 @@ Lower is better. `score.py` writes the full table to [results.json](results.json
 
 | Method | Street | Terrace | Dining room | Mean grain |
 |---|---:|---:|---:|---:|
-| HorizonAO Packed (prototype) | 0.168 | 0.151 | 0.189 | 0.0108 |
+| HorizonAO Packed (prototype) | 0.170 | 0.153 | 0.189 | 0.0092 |
 | HorizonAO (defaults) | 0.203 | 0.218 | 0.212 | 0.0359 |
 | CORTAO | 0.191 | 0.189 | 0.285 | 0.0072 |
 | N8AO, full resolution | 0.167 | 0.166 | 0.178 | 0.0137 |
@@ -25,7 +25,7 @@ Lower is better. `score.py` writes the full table to [results.json](results.json
   picture are missing from the depth buffer.
 
 These numbers say nothing about speed. On a software renderer (360×640, 4 CPU cores)
-the page measured CORTAO at 68 ms, `VBAONode` at 133 ms and Packed at 204 ms. A GPU
+the page measured CORTAO at 53 ms, Packed at 110 ms and `VBAONode` at 125 ms. A GPU
 can order them differently, so press **Time on this GPU** on real hardware.
 
 Limits: three views of one scene, chosen by hand before scoring. Pixels showing

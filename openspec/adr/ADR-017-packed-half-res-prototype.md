@@ -14,17 +14,18 @@ Add `VBAOPackedNode` beside `VBAONode`.
 
 1. Pack 16 half-res depths into one RGBA32Uint texel.
 2. Trace 2 slices x 12 steps per half-res pixel, rotated over a 4x4 block. That is 48 samples, the same as 3x8.
-3. Blend the 16 rotations at full res, held to each pixel's own plane and facing. The trace pass writes 16 normals of 8 bits into a second RGBA32Uint texel for this.
+3. Blend the 16 rotations at half res in a 4x4 window, held to each pixel's own plane and facing. The trace pass writes 16 normals of 8 bits into a second RGBA32Uint texel for this. The blend writes one more RGBA32Uint texel per 16 pixels.
+4. Upsample from the four nearest half-res pixels, weighed by plane, depth and facing.
 
 ## Memory
 
 | Output | Default | Packed |
 | --- | ---: | ---: |
-| 1280x720 | 2.76 MB | 2.53 MB |
-| 1920x1080 | 6.22 MB | 5.70 MB |
-| 2560x1440 | 11.06 MB | 10.14 MB |
+| 1280x720 | 2.76 MB | 1.84 MB |
+| 1920x1080 | 6.22 MB | 4.15 MB |
+| 2560x1440 | 11.06 MB | 7.37 MB |
 
-Both include the R16F final texture. A unit test fails if packed ever reaches the default.
+Both include the final texture: R16F for the default, R8 for packed. Packed AO is stored in 8 bits before the upsample anyway. A unit test fails if packed ever reaches the default.
 
 ## Trade-offs
 
@@ -32,8 +33,10 @@ Both include the R16F final texture. A unit test fails if packed ever reaches th
 - Perspective cameras only.
 - Uses the projected-area kernel, so the look differs from the default at equal settings.
 - Each packed read is 128 bits against 32 for a depth read.
-- Normals in the blend cost 4 bytes per 16 full-res pixels and about 12% of software frame time. Without them, faces of thin slats bleed into each other. See `research/contact`.
+- Normals in the blend cost 4 bytes per 16 full-res pixels. Without them, faces of thin slats bleed into each other. See `research/contact`.
 - Contrast 1.8, the shared default, still loses to `VBAONode` on thin objects in one scene set. Contrast 1 does not.
+- The blend first ran at full res with 25 taps and was the most expensive pass in software. At half res, packed takes about 40% less time there. Thin-object error on unseen scenes rises about 4%. See `research/contact`.
+- One slice of 20 steps was cheaper still and scored as well on Bistro. It was rejected because thin-object error on unseen scenes rose 19%.
 - Thin rails can leave faint repeated lines in their shadow.
 - Sets `isDataTexture` on two render targets, because three r184 binds integer textures only for data textures.
 
