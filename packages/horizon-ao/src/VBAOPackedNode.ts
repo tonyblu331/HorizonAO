@@ -39,6 +39,7 @@ import {
   property,
   reference,
   screenCoordinate,
+  screenUV,
   shiftRight,
   texture,
   uint,
@@ -88,19 +89,27 @@ export interface VBAOPackedNodeOptions extends VBAONodeOptions {
    * makes it steadier. Default none, each frame on its own.
    */
   readonly velocity?: Node
+  /**
+   * Makes no full-size AO texture, which is half of the memory. The node then works AO out
+   * in the shader that uses it, so use the node itself: `color.mul(ao)`. That shader must
+   * cover the whole screen. Each shader that uses it repeats the last step, so keep the
+   * texture if you blur AO or read it in several passes. Default false.
+   */
+  readonly inline?: boolean
 }
 
-/** Bytes held by the packed path at one output size. The final AO texture is included. */
+/** Bytes held by the packed path at one output size, with the final AO texture unless inline. */
 export function estimateVbaoPackedBytes(
   width: number,
   height: number,
   guardBand = 0,
   history = false,
+  inline = false,
 ): number {
   const tiles =
     Math.ceil((width + 2 * guardBandMargin(width, guardBand)) / VBAO_TILE_SPAN) *
     Math.ceil((height + 2 * guardBandMargin(height, guardBand)) / VBAO_TILE_SPAN)
-  return tiles * 16 * (history ? 8 : 4) + width * height
+  return tiles * 16 * (history ? 8 : 4) + (inline ? 0 : width * height)
 }
 
 /**
@@ -153,7 +162,7 @@ function withRawContrast(options: VBAONodeOptions): VBAONodeOptions {
  *    and 16 normals of 8 bits in a second one. Directions the depth buffer cannot
  *    judge count as partly blocked
  * 3. blend: a depth and normal aware mix that brings the rotations together
- * 4. resolve: four taps to full resolution
+ * 4. resolve: four taps to full resolution, in a texture or, with `inline`, in your shader
  *
  * It holds less memory than the default path. With `velocity`, the blend also merges the
  * previous frames, at the cost of twice the tiles. It has no receiver confidence, so
@@ -170,6 +179,7 @@ export class VBAOPackedNode extends TempNode<'float'> {
   readonly camera: PerspectiveCamera
   readonly guardBand: number
   readonly velocityNode: SampleableNode | null
+  readonly inline: boolean
 
   readonly radius = uniform(VBAO_DEFAULTS.radius)
   readonly thickness = uniform(VBAO_DEFAULTS.thickness)
@@ -234,6 +244,8 @@ export class VBAOPackedNode extends TempNode<'float'> {
     this.guardBand = options.guardBand ?? 0
     this.velocityNode = (options.velocity as SampleableNode | undefined) ?? null
 
+    this.inline = options.inline ?? false
+
     const settings = clampVbaoNodeOptions(withRawContrast(options))
     this.radius.value = settings.radius
     this.thickness.value = settings.thickness
@@ -257,6 +269,9 @@ export class VBAOPackedNode extends TempNode<'float'> {
   }
 
   getTextureNode(): TextureNode {
+    if (this.inline) {
+      throw new Error('VBAOPackedNode: inline makes no AO texture. Use the node itself.')
+    }
     return this.outputTextureNode
   }
 
@@ -283,7 +298,7 @@ export class VBAOPackedNode extends TempNode<'float'> {
       this.previousDepthTiles.setSize(tilesX, tilesY)
       for (const target of this.history) target.setSize(tilesX, tilesY)
     }
-    this.output.setSize(fullWidth, fullHeight)
+    if (!this.inline) this.output.setSize(fullWidth, fullHeight)
     // The margin only lends its depth. One ring of its tiles feeds the blend at the edges.
     for (const target of [this.aoTiles, this.blendTiles, ...this.history]) {
       target.scissorTest = marginX > 0
@@ -314,6 +329,7 @@ export class VBAOPackedNode extends TempNode<'float'> {
       [this.resolveMaterial, this.output, 'VBAO.Packed.Resolve'],
     ] as const
     for (const [material, target, name] of passes) {
+      if (this.inline && target === this.output) continue
       quadMesh.material = material
       quadMesh.name = name
       renderer.setRenderTarget(target)
@@ -350,7 +366,7 @@ export class VBAOPackedNode extends TempNode<'float'> {
     this.toPrevious.value.multiplyMatrices(this.previousView, this.camera.matrixWorld)
   }
 
-  setup(builder: any): TextureNode {
+  setup(builder: any): Node {
     const fullSize = this.fullSize as any
     const tiles = this.tiles as any
     const tilesDepth = tiles.depth
@@ -358,8 +374,11 @@ export class VBAOPackedNode extends TempNode<'float'> {
     const tilesNormal = texture(this.aoTiles.textures[1]) as any
 
     const tilesBlend = texture(this.blendTiles.texture) as any
-    const sampleDepth = (uvCoord: any) => {
-      const d = (this.depthNode as any).sample(uvCoord).r
+    // Level 0 may be read inside a branch of the app's shader. A plain sample may not.
+    const read = (node: any, at: any) =>
+      node.isTextureNode === true ? node.sample(at).level(0) : node.sample(at)
+    const sampleDepth = (uvCoord: any, level0 = false) => {
+      const d = (level0 ? read(this.depthNode, uvCoord) : (this.depthNode as any).sample(uvCoord)).r
       if (builder.renderer.logarithmicDepthBuffer === true) {
         const vz = logarithmicDepthToViewZ(d, this.cameraNear, this.cameraFar)
         return viewZToPerspectiveDepth(vz, this.cameraNear, this.cameraFar)
@@ -548,11 +567,18 @@ export class VBAOPackedNode extends TempNode<'float'> {
     this.blendMaterial.fragmentNode =
       velocity === null ? (outputStruct as any)(blend) : (outputStruct as any)(blend, packedHigh)
 
-    this.resolveMaterial.fragmentNode = (Fn as any)(() => {
-      const pixel = floor(screenCoordinate.xy).add(this.margin).toVar('vbaoPackedPixel')
+    const resolve = (Fn as any)(() => {
+      const at = this.inline
+        ? screenUV.mul((fullSize as any).sub((this.margin as any).mul(2)))
+        : screenCoordinate.xy
+      const pixel = floor(at as any)
+        .add(this.margin)
+        .toVar('vbaoPackedPixel')
       const p = pixelUv(pixel).toVar('vbaoPackedUv')
-      const depth = sampleDepth(p).toVar('vbaoPackedCenterDepth')
-      const normal = (this.normalNode as any).sample(p).rgb.toVar('vbaoPackedCenterNormal')
+      const depth = sampleDepth(p, this.inline).toVar('vbaoPackedCenterDepth')
+      const normal = (
+        this.inline ? read(this.normalNode, p) : (this.normalNode as any).sample(p)
+      ).rgb.toVar('vbaoPackedCenterNormal')
       const result = float(1).toVar('vbaoPackedResult')
       If(depth.lessThan(float(1)), () => {
         result.assign(
@@ -570,13 +596,14 @@ export class VBAOPackedNode extends TempNode<'float'> {
           }),
         )
       })
-      return vec4(result, 0, 0, 1)
+      return result
     })()
+    if (!this.inline) this.resolveMaterial.fragmentNode = vec4(resolve, 0, 0, 1)
 
     for (const material of this.materials()) {
       material.needsUpdate = true
     }
-    return this.outputTextureNode
+    return this.inline ? resolve : (this.outputTextureNode as unknown as Node)
   }
 
   private materials(): NodeMaterial[] {

@@ -10,7 +10,7 @@ const { chromium } = createRequire(new URL('../../apps/demo/package.json', impor
 const sizes = (process.argv[2] ?? '1920x1080,1280x720').split(',')
 const methods = (
   process.argv[3] ??
-  'off,horizon,packed,packedWide,packedHistory,cortao,cortaoHistory,n8ao,gtao,ssao'
+  'off,horizon,packed,packedInline,packedWide,packedHistory,cortao,cortaoHistory,n8ao,gtao,ssao'
 ).split(',')
 const base = process.env.URL ?? 'http://127.0.0.1:5173'
 
