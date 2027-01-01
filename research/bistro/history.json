@@ -1,5 +1,5 @@
 {
- "note": "12 Bistro views picked by rule, seed 53, opened once with the final design. Camera test: 0.3 degree turn plus 1 cm per frame, 12 warm-up frames, flicker over the next 3 steps. Object test: a 0.5 m box slides 4 cm per frame, still camera, error near its path after 16 frames.",
+ "note": "12 Bistro views picked by rule, seed 53, opened once with the final design. Camera test: 0.3 degree turn plus 1 cm per frame, 12 warm-up frames, flicker over the next 3 steps. Object test: a 0.5 m box slides 4 cm per frame, still camera, error near its path after 16 frames. packed_history was rescored on these same views after the brief-history rule, without tuning on them.",
  "views": [
   [
    [
@@ -224,18 +224,18 @@
    0.01076
   ],
   "packed_history": [
-   0.0062,
-   0.00668,
-   0.00476,
-   0.00238,
-   0.00399,
+   0.00639,
+   0.00722,
+   0.00491,
+   0.00261,
+   0.00419,
    0.00055,
-   0.00305,
-   0.00636,
-   0.00535,
-   0.00467,
-   0.00424,
-   0.00515
+   0.00316,
+   0.00675,
+   0.00552,
+   0.00483,
+   0.00435,
+   0.00529
   ],
   "cortao": [
    0.01891,
@@ -296,18 +296,18 @@
    0.1403
   ],
   "packed_history": [
-   0.1546,
-   0.1486,
+   0.1548,
+   0.1488,
    0.1258,
    0.0959,
-   0.1364,
-   0.0567,
+   0.1365,
+   0.0566,
    0.1148,
-   0.1402,
+   0.1404,
    0.1457,
    0.1175,
    0.1138,
-   0.1388
+   0.1389
   ],
   "cortao": [
    0.2348,
@@ -368,18 +368,18 @@
    0.1471
   ],
   "packed_history": [
-   0.1274,
-   0.1732,
-   0.1106,
-   0.0769,
-   0.1477,
-   0.0309,
-   0.0768,
-   0.1503,
-   0.1138,
-   0.1,
-   0.0383,
-   0.1473
+   0.128,
+   0.1713,
+   0.1081,
+   0.0764,
+   0.1485,
+   0.0258,
+   0.0765,
+   0.1494,
+   0.1152,
+   0.0994,
+   0.0349,
+   0.1471
   ],
   "cortao": [
    0.2205,

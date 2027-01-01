@@ -119,7 +119,11 @@ const BLOCKED_OFFSCREEN = 0.1
 /** Most frames that history counts for. */
 const HISTORY_FRAMES = 12
 /** How far history may stray from this frame, in standard deviations of the rotations. */
-const HISTORY_ROOM = 0.2
+const HISTORY_ROOM = 0.185
+/** Frames of history kept where a change in AO is real rather than sampling noise. */
+const HISTORY_BRIEF = 1
+/** Full-res pixels, and share of depth, a surface may drift from the camera's own motion. */
+const HISTORY_STILL = [0.1, 0.003] as const
 
 /** Sky visibility for one half-res pixel: 2 slices, 2 sides, 10 steps. */
 export const vbaoPackedTraceFn = wgslFn(
@@ -314,7 +318,7 @@ export const vbaoPackedBlendSpreadFn = wgslFn(blendSource(true), blendIncludes)
  */
 export const vbaoPackedHistoryFn = wgslFn(
   `
-fn vbaoPackedHistory(depthTiles: texture_2d<u32>, low: texture_2d<u32>, high: texture_2d<u32>, at: vec2<f32>, P: vec3<f32>, N: vec3<f32>, fullSize: vec2<f32>, proj: vec4<f32>) -> vec2<f32> {
+fn vbaoPackedHistory(depthTiles: texture_2d<u32>, low: texture_2d<u32>, high: texture_2d<u32>, at: vec2<f32>, shift: f32, own: f32, P: vec3<f32>, N: vec3<f32>, fullSize: vec2<f32>, proj: vec4<f32>) -> vec2<f32> {
   let halfSize = vec2<i32>(ceil(fullSize * 0.5));
   let first = vec2<i32>(floor(at));
   let part = at - vec2<f32>(first);
@@ -324,6 +328,7 @@ fn vbaoPackedHistory(depthTiles: texture_2d<u32>, low: texture_2d<u32>, high: te
   let rest = dot(P, N) * scale;
   var sum = vec2<f32>(0.0);
   var mass = 0.0;
+  var drift = 0.0;
   if (P.z >= 0.0) { return sum; }
   for (var tap = 0; tap < 4; tap++) {
     let step = vec2<i32>(tap & 1, tap >> 1u);
@@ -344,9 +349,13 @@ fn vbaoPackedHistory(depthTiles: texture_2d<u32>, low: texture_2d<u32>, high: te
     if (count == 0u) { continue; }
     sum += weight * vec2<f32>(f32(bits & 4095u) / 4095.0, f32(count));
     mass += weight;
+    drift += weight * abs(off);
   }
   if (mass < 0.1) { return vec2<f32>(0.0); }
-  return sum / mass;
+  let old = sum / mass;
+  // Still on screen: the noise is the same each frame. Moving by itself: its AO changes as it goes.
+  if (shift < 0.05 || own > ${HISTORY_STILL[0]} || drift > ${HISTORY_STILL[1]} * mass) { return vec2<f32>(old.x, min(old.y, ${HISTORY_BRIEF}.0)); }
+  return old;
 }`,
   [vbaoTileDepthDecodeFn, vbaoPackedFullPixelFn] as never,
 )

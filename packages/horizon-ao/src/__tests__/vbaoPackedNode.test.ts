@@ -1,4 +1,10 @@
-import { OrthographicCamera, PerspectiveCamera, type RenderTarget } from 'three/webgpu'
+import {
+  type Matrix4,
+  OrthographicCamera,
+  PerspectiveCamera,
+  type RenderTarget,
+  type Vector2,
+} from 'three/webgpu'
 import { float } from 'three/tsl'
 import { describe, expect, it } from 'vitest'
 
@@ -129,6 +135,42 @@ describe('history', () => {
     node.historyReady.value = 1
     node.resetHistory()
     expect(node.historyReady.value).toBe(0)
+  })
+
+  it('reads the camera after the scene pass has moved it', () => {
+    const camera = new PerspectiveCamera()
+    const velocity = float(0) as never
+    const node = new VBAOPackedNode(float(1) as never, float(1) as never, camera, { velocity })
+    const { toPrevious } = node as unknown as { toPrevious: { value: Matrix4 } }
+    let draws = 0
+    // Stands in for a renderer whose scene pass runs during the first draw of a frame.
+    const renderer = new Proxy({} as Record<string | symbol, unknown>, {
+      get: (held, key) => {
+        if (key === 'render') {
+          return () => {
+            if (draws++ % 4 !== 0) return
+            camera.position.x += 1
+            camera.updateMatrixWorld()
+          }
+        }
+        if (key === 'getDrawingBufferSize') return (size: Vector2) => size.set(64, 64)
+        return key in held ? held[key] : () => null
+      },
+    })
+    const frame = { renderer } as never
+    node.updateBefore(frame)
+    node.updateBefore(frame)
+    expect(draws).toBe(8)
+    expect(toPrevious.value.elements[12]).toBeCloseTo(1)
+  })
+
+  it('keeps little history where a change in AO is real', () => {
+    const merge = kernelSource.slice(kernelSource.indexOf('fn vbaoPackedHistory('))
+    expect(merge).toContain('shift < 0.05 || own > ${HISTORY_STILL[0]}')
+    expect(Number(kernelSource.match(/const HISTORY_BRIEF = (\d+)/)?.[1])).toBe(1)
+    // Both sides leave the projection's offset out, so TAA jitter is not taken for motion.
+    expect(nodeSource).toContain('mul((this.projection as any).xy)')
+    expect(nodeSource).toContain('mul((this.previousProjection as any).xy)')
   })
 
   it('gives each frame count four bits beside twelve bits of AO', () => {
