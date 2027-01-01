@@ -119,7 +119,8 @@ come from the [McGuire Computer Graphics Archive](https://casual-effects.com/dat
 
 1. Flat 50% against the split: DONE. A clear win in the synthetic scenes only; about even
    in four real ones. The general claim falls.
-2. Compare directly with `three-gtvbao` and MiniEngine. NOT RUN.
+2. Compare directly with `three-gtvbao`: DONE, [about even at equal time](../three-gtvbao/README.md),
+   and its slower tuned High preset is more accurate. MiniEngine: NOT RUN.
 3. Time it on real GPUs. NOT RUN.
 4. Read US patent 8698805 B1 (volumetric obscurance), which discusses what lies behind a depth
    sample. The page could not be opened.
