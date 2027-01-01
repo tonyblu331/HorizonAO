@@ -20,8 +20,8 @@ Each pixel marches `slices` slice directions. Per slice:
 
 Reference: [arXiv:2301.11376](https://arxiv.org/abs/2301.11376).
 
-The equal-cosine sector layout follows GT-VBAO by [Mirko Salm](https://www.shadertoy.com/view/XXGSDd).
-See [prior art](research/prior-art/README.md) for what else the packed node builds on.
+The packed node's equal-cosine sector layout follows GT-VBAO by [Mirko Salm](https://www.shadertoy.com/view/XXGSDd).
+See [prior art](research/prior-art/README.md) for what else it builds on.
 
 ## Current Readiness
 
