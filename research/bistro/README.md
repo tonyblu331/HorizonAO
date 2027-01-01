@@ -76,6 +76,8 @@ the views Packed wins in brackets:
 Per-view numbers and cameras are in [challenge.json](challenge.json), which uses 128 rays
 per pixel. The capture page for these views is not in the repository.
 
+Packed against XeGTAO, and on a second scene, is in [XeGTAO and Sponza](../xegtao/README.md).
+
 ## Limits of a depth buffer
 
 `limits.py` traces the same rays through the scene and through ideal depth buffers, with

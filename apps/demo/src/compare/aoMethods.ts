@@ -37,6 +37,10 @@ export const AO_METHODS = {
   off: { label: 'No AO', detail: 'The scene alone' },
   horizon: { label: 'HorizonAO', detail: 'Default samples, half resolution' },
   packed: { label: 'HorizonAO Packed', detail: 'Prototype, half resolution' },
+  packedFade: {
+    label: 'Packed, fading',
+    detail: 'Packed, counting things less the further away they are',
+  },
   packedWide: {
     label: 'Packed, wide frame',
     detail: 'Packed, with the scene drawn 5% past each screen edge',
@@ -105,6 +109,10 @@ export function createAoComparison(
       ).getTextureNode().r,
     packed: () =>
       own(new VBAOPackedNode(depth, normal, camera, { radius: AO_RADIUS })).getTextureNode().r,
+    packedFade: () =>
+      own(
+        new VBAOPackedNode(depth, normal, camera, { radius: AO_RADIUS, fade: 1 }),
+      ).getTextureNode().r,
     packedWide: () =>
       own(
         new VBAOPackedNode(

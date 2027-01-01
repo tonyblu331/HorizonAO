@@ -17,7 +17,8 @@ Add `VBAOPackedNode` beside `VBAONode`.
 3. Blend the 16 rotations at half res in a centered 5x5 window whose border counts half, held to each pixel's own plane and facing. The trace pass writes 16 normals of 8 bits into a second RGBA32Uint texel for this. The blend writes one more RGBA32Uint texel per 16 pixels.
 4. Upsample from the four nearest half-res pixels, weighed by plane, depth and facing.
 5. Optionally read depth and normals from a wider frame (`guardBand`, drawn by `GuardBandPassNode`). AO keeps the screen's size. Off by default, since the app must draw the wider frame.
-6. Default to contrast 1. A contrast curve is a look, never part of a score.
+6. Optionally let AO fade with distance (`fade`, 0 to 1): a hit at distance d blocks `1 - fade * d / radius` of its directions. Samples go outward, so the first to cover a sector is its nearest hit, and needs no extra storage. This defines which AO is computed, and is not a curve on the result. Off by default, with its own shader, so the default output is unchanged.
+7. Default to contrast 1. A contrast curve is a look, never part of a score.
 
 ## Memory
 
@@ -42,6 +43,7 @@ With `inline: true` there is no final texture, and packed holds half: 0.92, 2.07
 - The blend first ran at full res with 25 taps and was the most expensive pass in software. At half res, packed takes about 40% less time there. Thin-object error on unseen scenes rises about 4%. See `research/contact`.
 - One slice of 20 steps was cheaper still and scored as well on Bistro. It was rejected because thin-object error on unseen scenes rose 19%.
 - A 5% margin per side raises memory at 1080p to 4.59 MB, plus 21% on the app's own scene targets. It lowered error on ten new Bistro views by 6% and change over a camera turn by 13%. See `research/bistro`.
+- With `fade`, a hidden blocker is taken to be 0.6 radii away, as its real distance is unknown. Left unfaded, it darkened Sponza's vaults behind nearer arches. It adds 2 to 4% time in software. See `research/xegtao`.
 - Thin rails can leave faint repeated lines in their shadow.
 - Sets `isDataTexture` on two render targets, because three r184 binds integer textures only for data textures.
 
