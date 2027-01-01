@@ -116,6 +116,11 @@ const BLOCKED_HIDDEN = 0.7
 const BLOCKED_PASSED = 0.1
 const BLOCKED_OFFSCREEN = 0.1
 
+/** Most frames that history counts for. */
+const HISTORY_FRAMES = 12
+/** How far history may stray from this frame, in standard deviations of the rotations. */
+const HISTORY_ROOM = 0.2
+
 /** Sky visibility for one half-res pixel: 2 slices, 2 sides, 10 steps. */
 export const vbaoPackedTraceFn = wgslFn(
   `
@@ -232,10 +237,11 @@ fn vbaoPackedTrace(tiles: texture_2d<u32>, halfPixel: vec2<f32>, pixel: vec2<f32
  * The plane test alone mixes the faces of slats thinner than its tolerance, so
  * pixels must also face a similar way. The ramp is wide because stored normals
  * are only good to a few degrees.
+ *
+ * With `spread` it also returns how far the rotations lie apart, which bounds history.
  */
-export const vbaoPackedBlendFn = wgslFn(
-  `
-fn vbaoPackedBlend(depthTiles: texture_2d<u32>, aoTiles: texture_2d<u32>, normalTiles: texture_2d<u32>, halfPixel: vec2<f32>, P: vec3<f32>, N: vec3<f32>, code: u32, fullSize: vec2<f32>, proj: vec4<f32>) -> f32 {
+const blendSource = (spread: boolean) => `
+fn vbaoPackedBlend${spread ? 'Spread' : ''}(depthTiles: texture_2d<u32>, aoTiles: texture_2d<u32>, normalTiles: texture_2d<u32>, halfPixel: vec2<f32>, P: vec3<f32>, N: vec3<f32>, code: u32, fullSize: vec2<f32>, proj: vec4<f32>) -> ${spread ? 'vec2<f32>' : 'f32'} {
   let halfSize = vec2<i32>(ceil(fullSize * 0.5));
   // A centered 5x5 window. Its border counts half, so each rotation still counts once.
   let middle = vec2<i32>(floor(halfPixel));
@@ -250,6 +256,7 @@ fn vbaoPackedBlend(depthTiles: texture_2d<u32>, aoTiles: texture_2d<u32>, normal
   var mass = 0.0;
   var looseSum = 0.0;
   var looseMass = 1e-9;
+  ${spread ? 'var squares = 0.0;' : ''}
   for (var block = 0; block < 4; block++) {
     let corner = ((first >> vec2<u32>(2u)) + vec2<i32>(block & 1, block >> 1u)) * 4;
     let lo = max(max(corner, first), vec2<i32>(0));
@@ -280,20 +287,86 @@ fn vbaoPackedBlend(depthTiles: texture_2d<u32>, aoTiles: texture_2d<u32>, normal
           tight *= clamp((dot(vbaoTileNormalDecode(normals, i), N) - 0.5) * 2.5, 0.0, 1.0);
         }
         sum += tight * ao;
+        ${spread ? 'squares += tight * ao * ao;' : ''}
         mass += tight;
       }
     }
   }
-  if (mass > 0.02) { return sum / mass / 255.0; }
-  return (sum + looseSum * 0.02) / (mass + looseMass * 0.02 + 1e-9) / 255.0;
+  if (mass > 0.02) {
+    let mean = sum / mass;
+    return ${spread ? 'vec2<f32>(mean, sqrt(max(squares / mass - mean * mean, 0.0)))' : 'mean'} / 255.0;
+  }
+  let far = (sum + looseSum * 0.02) / (mass + looseMass * 0.02 + 1e-9) / 255.0;
+  return ${spread ? 'vec2<f32>(far, 0.1)' : 'far'};
+}`
+const blendIncludes = [
+  vbaoTileDepthDecodeFn,
+  vbaoTileNormalDecodeFn,
+  vbaoPackedFullPixelFn,
+] as never
+export const vbaoPackedBlendFn = wgslFn(blendSource(false), blendIncludes)
+export const vbaoPackedBlendSpreadFn = wgslFn(blendSource(true), blendIncludes)
+
+/**
+ * Last frame's AO and frame count at a half-res position, or 0 where that frame shows
+ * another surface. P and N are in last frame's view. History texels hold 12 bits of AO and
+ * a 4 bit count per pixel, 8 pixels in each of two textures.
+ */
+export const vbaoPackedHistoryFn = wgslFn(
+  `
+fn vbaoPackedHistory(depthTiles: texture_2d<u32>, low: texture_2d<u32>, high: texture_2d<u32>, at: vec2<f32>, P: vec3<f32>, N: vec3<f32>, fullSize: vec2<f32>, proj: vec4<f32>) -> vec2<f32> {
+  let halfSize = vec2<i32>(ceil(fullSize * 0.5));
+  let first = vec2<i32>(floor(at));
+  let part = at - vec2<f32>(first);
+  let scale = 1.0 / max(-P.z, 1e-4);
+  let slope = vec2<f32>(2.0, -2.0) * N.xy / (fullSize * proj.xy);
+  let level = dot(N.xy * (proj.zw + vec2<f32>(-1.0, 1.0)) / proj.xy, vec2<f32>(1.0)) - N.z + 0.5 * (slope.x + slope.y);
+  let rest = dot(P, N) * scale;
+  var sum = vec2<f32>(0.0);
+  var mass = 0.0;
+  if (P.z >= 0.0) { return sum; }
+  for (var tap = 0; tap < 4; tap++) {
+    let step = vec2<i32>(tap & 1, tap >> 1u);
+    let h = first + step;
+    let side = mix(1.0 - part, part, vec2<f32>(step));
+    let weight = side.x * side.y;
+    if (weight < 1e-3 || any(h < vec2<i32>(0)) || any(h >= halfSize)) { continue; }
+    let cell = h >> vec2<u32>(2u);
+    let i = u32((h.x & 3) + 4 * (h.y & 3));
+    let z = vbaoTileDepthDecode(textureLoad(depthTiles, cell, 0), i);
+    if (z < 0.0 || abs(z * scale - 1.0) > 0.14) { continue; }
+    let off = z * scale * (dot(vbaoPackedFullPixel(h, fullSize), slope) + level) - rest;
+    if (abs(off) > 0.012) { continue; }
+    var tile = vec4<u32>(0u);
+    if (i < 8u) { tile = textureLoad(low, cell, 0); } else { tile = textureLoad(high, cell, 0); }
+    let bits = tile[(i & 7u) >> 1u] >> (16u * (i & 1u));
+    let count = (bits >> 12u) & 15u;
+    if (count == 0u) { continue; }
+    sum += weight * vec2<f32>(f32(bits & 4095u) / 4095.0, f32(count));
+    mass += weight;
+  }
+  if (mass < 0.1) { return vec2<f32>(0.0); }
+  return sum / mass;
 }`,
-  [vbaoTileDepthDecodeFn, vbaoTileNormalDecodeFn, vbaoPackedFullPixelFn] as never,
+  [vbaoTileDepthDecodeFn, vbaoPackedFullPixelFn] as never,
 )
 
+/**
+ * Mixes this frame (AO, spread) into history (AO, count). History may not stray further
+ * from this frame than the rotations do, so AO follows objects that move away.
+ */
+export const vbaoPackedMergeFn = wgslFn(`
+fn vbaoPackedMerge(now: vec2<f32>, old: vec2<f32>) -> vec2<f32> {
+  if (old.y < 0.5) { return vec2<f32>(now.x, 1.0); }
+  let room = ${HISTORY_ROOM} * now.y + 0.01;
+  let kept = clamp(old.x, now.x - room, now.x + room);
+  let count = min(round(old.y) + 1.0, ${HISTORY_FRAMES}.0);
+  return vec2<f32>(mix(kept, now.x, 1.0 / count), count);
+}`)
+
 /** Full-res value from the four nearest half-res pixels, weighed by the pixel's own plane. */
-export const vbaoPackedUpsampleFn = wgslFn(
-  `
-fn vbaoPackedUpsample(depthTiles: texture_2d<u32>, aoTiles: texture_2d<u32>, normalTiles: texture_2d<u32>, pixel: vec2<f32>, P: vec3<f32>, N: vec3<f32>, fullSize: vec2<f32>, proj: vec4<f32>) -> f32 {
+const upsampleSource = (history: boolean) => `
+fn vbaoPackedUpsample${history ? 'History' : ''}(depthTiles: texture_2d<u32>, aoTiles: texture_2d<u32>, ${history ? 'highTiles: texture_2d<u32>, ' : ''}normalTiles: texture_2d<u32>, pixel: vec2<f32>, P: vec3<f32>, N: vec3<f32>, fullSize: vec2<f32>, proj: vec4<f32>) -> f32 {
   let halfSize = vec2<i32>(ceil(fullSize * 0.5));
   let center = (pixel + 0.5) * 0.5 - 0.5;
   let first = vec2<i32>(floor(center));
@@ -309,6 +382,7 @@ fn vbaoPackedUpsample(depthTiles: texture_2d<u32>, aoTiles: texture_2d<u32>, nor
   var held = vec2<i32>(-1, -1);
   var depths = vec4<u32>(0u);
   var values = vec4<u32>(0u);
+  ${history ? 'var high = vec4<u32>(0u);' : ''}
   var normals = vec4<u32>(0u);
   var heldCode = 256u;
   var agree = 1.0;
@@ -316,7 +390,7 @@ fn vbaoPackedUpsample(depthTiles: texture_2d<u32>, aoTiles: texture_2d<u32>, nor
     let step = vec2<i32>(tap & 1, tap >> 1u);
     let h = clamp(first + step, vec2<i32>(0), halfSize - 1);
     let cell = h >> vec2<u32>(2u);
-    if (any(cell != held)) { depths = textureLoad(depthTiles, cell, 0); values = textureLoad(aoTiles, cell, 0); normals = textureLoad(normalTiles, cell, 0); held = cell; }
+    if (any(cell != held)) { depths = textureLoad(depthTiles, cell, 0); values = textureLoad(aoTiles, cell, 0); ${history ? 'high = textureLoad(highTiles, cell, 0);' : ''} normals = textureLoad(normalTiles, cell, 0); held = cell; }
     let i = u32((h.x & 3) + 4 * (h.y & 3));
     let z = vbaoTileDepthDecode(depths, i);
     let side = mix(1.0 - part, part, vec2<f32>(step));
@@ -328,10 +402,14 @@ fn vbaoPackedUpsample(depthTiles: texture_2d<u32>, aoTiles: texture_2d<u32>, nor
       heldCode = code;
     }
     let weight = agree * select(side.x * side.y + 0.01, 0.0, z < 0.0) / (1.0 + 20000.0 * off * off + 50.0 * gap * gap);
-    sum += weight * f32((values[i >> 2u] >> (8u * (i & 3u))) & 255u);
+    ${
+      history
+        ? 'let word = select(high, values, i < 8u)[(i & 7u) >> 1u]; sum += weight * f32((word >> (16u * (i & 1u))) & 4095u);'
+        : 'sum += weight * f32((values[i >> 2u] >> (8u * (i & 3u))) & 255u);'
+    }
     mass += weight + 1e-9;
   }
-  return sum / mass / 255.0;
-}`,
-  [vbaoTileDepthDecodeFn, vbaoTileNormalDecodeFn, vbaoPackedFullPixelFn] as never,
-)
+  return sum / mass / ${history ? '4095.0' : '255.0'};
+}`
+export const vbaoPackedUpsampleFn = wgslFn(upsampleSource(false), blendIncludes)
+export const vbaoPackedUpsampleHistoryFn = wgslFn(upsampleSource(true), blendIncludes)

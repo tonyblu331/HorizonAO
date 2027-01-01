@@ -1,4 +1,5 @@
 import {
+  Matrix4,
   NearestFilter,
   NoColorSpace,
   NodeMaterial,
@@ -16,6 +17,7 @@ import {
   type Camera,
   type NodeFrame,
   type PerspectiveCamera,
+  type Texture,
   type TextureNode,
 } from 'three/webgpu'
 import {
@@ -56,8 +58,12 @@ import {
 import {
   VBAO_TILE_SPAN,
   vbaoPackedBlendFn,
+  vbaoPackedBlendSpreadFn,
+  vbaoPackedHistoryFn,
+  vbaoPackedMergeFn,
   vbaoPackedTraceFn,
   vbaoPackedUpsampleFn,
+  vbaoPackedUpsampleHistoryFn,
   vbaoPackedViewFn,
   vbaoTileDepthDecodeFn,
   vbaoTileDepthEncodeFn,
@@ -77,14 +83,24 @@ export interface VBAOPackedNodeOptions extends VBAONodeOptions {
    * texture still has the screen's size. Default 0, inputs of the screen's size.
    */
   readonly guardBand?: number
+  /**
+   * Your scene pass's `velocity` texture. Setting it reuses AO from previous frames, which
+   * makes it steadier. Default none, each frame on its own.
+   */
+  readonly velocity?: Node
 }
 
 /** Bytes held by the packed path at one output size. The final AO texture is included. */
-export function estimateVbaoPackedBytes(width: number, height: number, guardBand = 0): number {
+export function estimateVbaoPackedBytes(
+  width: number,
+  height: number,
+  guardBand = 0,
+  history = false,
+): number {
   const tiles =
     Math.ceil((width + 2 * guardBandMargin(width, guardBand)) / VBAO_TILE_SPAN) *
     Math.ceil((height + 2 * guardBandMargin(height, guardBand)) / VBAO_TILE_SPAN)
-  return tiles * 16 * 4 + width * height
+  return tiles * 16 * (history ? 8 : 4) + width * height
 }
 
 /** Bytes held by the default half-res path: RG16F raw plus the R16F full-res resolve. */
@@ -136,8 +152,9 @@ function withRawContrast(options: VBAONodeOptions): VBAONodeOptions {
  * 3. blend: a depth and normal aware mix that brings the rotations together
  * 4. resolve: four taps to full resolution
  *
- * It holds less memory than the default path and keeps no history. It has no
- * receiver confidence, so softness, polish and temporal stay on `VBAONode`.
+ * It holds less memory than the default path. With `velocity`, the blend also merges the
+ * previous frames, at the cost of twice the tiles. It has no receiver confidence, so
+ * softness and polish stay on `VBAONode`.
  * Perspective cameras only.
  */
 export class VBAOPackedNode extends TempNode<'float'> {
@@ -149,6 +166,7 @@ export class VBAOPackedNode extends TempNode<'float'> {
   readonly normalNode: SampleableNode
   readonly camera: PerspectiveCamera
   readonly guardBand: number
+  readonly velocityNode: SampleableNode | null
 
   readonly radius = uniform(VBAO_DEFAULTS.radius)
   readonly thickness = uniform(VBAO_DEFAULTS.thickness)
@@ -165,9 +183,26 @@ export class VBAOPackedNode extends TempNode<'float'> {
   private readonly cameraNear
   private readonly cameraFar
 
-  private readonly depthTiles = createTileTarget('VBAO.Packed.Depth')
+  private depthTiles = createTileTarget('VBAO.Packed.Depth')
   private readonly aoTiles = createTileTarget('VBAO.Packed.Trace', 'VBAO.Packed.Normal')
   private readonly blendTiles = createTileTarget('VBAO.Packed.Blend')
+  /** Only sized when history is on. The first of each pair is this frame's. */
+  private history = [0, 1].map((i) =>
+    createTileTarget(`VBAO.Packed.HistoryLow${i}`, `VBAO.Packed.HistoryHigh${i}`),
+  ) as [RenderTarget, RenderTarget]
+  private previousDepthTiles = createTileTarget('VBAO.Packed.PreviousDepth')
+  private readonly tiles = {
+    depth: texture(this.depthTiles.texture),
+    previousDepth: texture(this.previousDepthTiles.texture),
+    low: texture(this.history[0].textures[0] as Texture),
+    high: texture(this.history[0].textures[1] as Texture),
+    previousLow: texture(this.history[1].textures[0] as Texture),
+    previousHigh: texture(this.history[1].textures[1] as Texture),
+  }
+  private readonly toPrevious = uniform(new Matrix4())
+  private readonly previousView = new Matrix4()
+  private readonly previousProjection = uniform(new Vector4(1, 1, 0, 0))
+  private readonly historyReady = uniform(0)
   private readonly blendMaterial = new NodeMaterial()
   private readonly output = new RenderTarget(1, 1, {
     depthBuffer: false,
@@ -194,6 +229,7 @@ export class VBAOPackedNode extends TempNode<'float'> {
     this.normalNode = normalNode as SampleableNode
     this.camera = camera as PerspectiveCamera
     this.guardBand = options.guardBand ?? 0
+    this.velocityNode = (options.velocity as SampleableNode | undefined) ?? null
 
     const settings = clampVbaoNodeOptions(withRawContrast(options))
     this.radius.value = settings.radius
@@ -221,6 +257,11 @@ export class VBAOPackedNode extends TempNode<'float'> {
     return this.outputTextureNode
   }
 
+  /** Forgets previous frames. Call it when the scene changes at once, as on a level load. */
+  resetHistory(): void {
+    this.historyReady.value = 0
+  }
+
   setSize(width: number, height: number): void {
     const fullWidth = Math.max(1, Math.round(width))
     const fullHeight = Math.max(1, Math.round(height))
@@ -232,10 +273,16 @@ export class VBAOPackedNode extends TempNode<'float'> {
     this.margin.value.set(marginX, marginY)
     this.depthTiles.setSize(tilesX, tilesY)
     this.aoTiles.setSize(tilesX, tilesY)
-    this.blendTiles.setSize(tilesX, tilesY)
+    if (this.velocityNode === null) {
+      this.blendTiles.setSize(tilesX, tilesY)
+    } else {
+      if (this.history[0].width !== tilesX || this.history[0].height !== tilesY) this.resetHistory()
+      this.previousDepthTiles.setSize(tilesX, tilesY)
+      for (const target of this.history) target.setSize(tilesX, tilesY)
+    }
     this.output.setSize(fullWidth, fullHeight)
     // The margin only lends its depth. One ring of its tiles feeds the blend at the edges.
-    for (const target of [this.aoTiles, this.blendTiles]) {
+    for (const target of [this.aoTiles, this.blendTiles, ...this.history]) {
       target.scissorTest = marginX > 0
       if (!target.scissorTest) continue
       const x = marginX / VBAO_TILE_SPAN - 1
@@ -251,13 +298,18 @@ export class VBAOPackedNode extends TempNode<'float'> {
 
     const size = renderer.getDrawingBufferSize(drawingSize)
     this.setSize(size.width, size.height)
+    if (this.velocityNode !== null) this.startHistoryFrame()
     const m = this.camera.projectionMatrix.elements
     this.projection.value.set(m[0] as number, m[5] as number, m[8] as number, m[9] as number)
 
     const passes = [
       [this.packMaterial, this.depthTiles, 'VBAO.Packed.Depth'],
       [this.traceMaterial, this.aoTiles, 'VBAO.Packed.Trace'],
-      [this.blendMaterial, this.blendTiles, 'VBAO.Packed.Blend'],
+      [
+        this.blendMaterial,
+        this.velocityNode === null ? this.blendTiles : this.history[0],
+        'VBAO.Packed.Blend',
+      ],
       [this.resolveMaterial, this.output, 'VBAO.Packed.Resolve'],
     ] as const
     for (const [material, target, name] of passes) {
@@ -267,13 +319,33 @@ export class VBAOPackedNode extends TempNode<'float'> {
       quadMesh.render(renderer)
     }
 
+    if (this.velocityNode !== null) {
+      this.previousView.copy(this.camera.matrixWorldInverse)
+      this.historyReady.value = 1
+    }
     RendererUtils.restoreRendererState(renderer, this.rendererState)
     return true
   }
 
+  /** Turns this frame's targets into the previous ones. */
+  private startHistoryFrame(): void {
+    const { tiles } = this
+    ;[this.depthTiles, this.previousDepthTiles] = [this.previousDepthTiles, this.depthTiles]
+    this.history.reverse()
+    tiles.depth.value = this.depthTiles.texture
+    tiles.previousDepth.value = this.previousDepthTiles.texture
+    tiles.low.value = this.history[0].textures[0] as Texture
+    tiles.high.value = this.history[0].textures[1] as Texture
+    tiles.previousLow.value = this.history[1].textures[0] as Texture
+    tiles.previousHigh.value = this.history[1].textures[1] as Texture
+    this.previousProjection.value.copy(this.projection.value)
+    this.toPrevious.value.multiplyMatrices(this.previousView, this.camera.matrixWorld)
+  }
+
   setup(builder: any): TextureNode {
     const fullSize = this.fullSize as any
-    const tilesDepth = texture(this.depthTiles.texture) as any
+    const tiles = this.tiles as any
+    const tilesDepth = tiles.depth
     const tilesAo = texture(this.aoTiles.textures[0]) as any
     const tilesNormal = texture(this.aoTiles.textures[1]) as any
 
@@ -374,52 +446,88 @@ export class VBAOPackedNode extends TempNode<'float'> {
       packedNormal,
     )
 
-    this.blendMaterial.fragmentNode = (outputStruct as any)(
-      (Fn as any)(() => {
-        const packed = uvec4(0).toVar('vbaoPackedBlended') as any
-        const cell = ivec2(floor(screenCoordinate.xy) as any)
-        const depths = tilesDepth.load(cell).toVar('vbaoBlendDepths')
-        const normals = tilesNormal.load(cell).toVar('vbaoBlendNormals')
-        ;(Loop as any)(
-          { start: int(0), end: int(16), type: 'int', condition: '<' },
-          ({ i }: any) => {
-            const half = blockPixel(i).toVar('vbaoBlendHalf')
-            const z = (vbaoTileDepthDecodeFn as any)({ tile: depths, i: uint(i) }).toVar(
-              'vbaoBlendZ',
+    const velocity = this.velocityNode as any
+    const packedHigh = property('uvec4', 'vbaoPackedHistoryHigh') as any
+    // Last frame's (AO, count) for a surface point, found through the app's own velocity.
+    const historyAt = (half: any, pixel: any, P: any, N: any) => {
+      const moved = velocity.sample(pixelUv(pixel)).xy.mul(vec2(0.5, -0.5)).mul(fullSize)
+      const toPrevious = this.toPrevious as any
+      return (vbaoPackedHistoryFn as any)({
+        depthTiles: tiles.previousDepth,
+        low: tiles.previousLow,
+        high: tiles.previousHigh,
+        at: half.sub(moved.mul(0.5)),
+        P: (vbaoPackedViewFn as any)({
+          pixel: pixel.sub(moved),
+          depth: toPrevious.mul(vec4(P, 1)).z.negate(),
+          fullSize,
+          proj: this.previousProjection,
+        }),
+        N: toPrevious.mul(vec4(N, 0)).xyz,
+        fullSize,
+        proj: this.previousProjection,
+      }).mul(this.historyReady)
+    }
+
+    const blend = (Fn as any)(() => {
+      const packed = uvec4(0).toVar('vbaoPackedBlended') as any
+      if (velocity !== null) packedHigh.assign(uvec4(0))
+      const cell = ivec2(floor(screenCoordinate.xy) as any)
+      const depths = tilesDepth.load(cell).toVar('vbaoBlendDepths')
+      const normals = tilesNormal.load(cell).toVar('vbaoBlendNormals')
+      ;(Loop as any)({ start: int(0), end: int(16), type: 'int', condition: '<' }, ({ i }: any) => {
+        const half = blockPixel(i).toVar('vbaoBlendHalf')
+        const z = (vbaoTileDepthDecodeFn as any)({ tile: depths, i: uint(i) }).toVar('vbaoBlendZ')
+        // AO, and with history the count of frames in it.
+        const access = vec2(1, 0).toVar('vbaoBlendAccess') as any
+        If(z.greaterThan(float(0)), () => {
+          const pixel = fullPixel(half).toVar('vbaoBlendPixel')
+          const P = (vbaoPackedViewFn as any)({ pixel, depth: z, fullSize, proj: this.projection })
+          const N = (vbaoTileNormalDecodeFn as any)({ tile: normals, i: uint(i) })
+          const inputs = {
+            depthTiles: tilesDepth,
+            aoTiles: tilesAo,
+            normalTiles: tilesNormal,
+            halfPixel: half,
+            P: P.toVar('vbaoBlendP'),
+            N: N.toVar('vbaoBlendN'),
+            code: bitAnd(
+              shiftRight(
+                normals.element(shiftRight(i, uint(2))),
+                uint(bitAnd(i, int(3))).mul(uint(8)),
+              ),
+              uint(255),
+            ),
+            fullSize,
+            proj: this.projection,
+          }
+          if (velocity === null) access.x.assign((vbaoPackedBlendFn as any)(inputs))
+          else {
+            access.assign(
+              (vbaoPackedMergeFn as any)({
+                now: (vbaoPackedBlendSpreadFn as any)(inputs),
+                old: historyAt(half, pixel, inputs.P, inputs.N),
+              }),
             )
-            const access = float(1).toVar('vbaoBlendAccess')
-            If(z.greaterThan(float(0)), () => {
-              access.assign(
-                (vbaoPackedBlendFn as any)({
-                  depthTiles: tilesDepth,
-                  aoTiles: tilesAo,
-                  normalTiles: tilesNormal,
-                  halfPixel: half,
-                  P: (vbaoPackedViewFn as any)({
-                    pixel: fullPixel(half),
-                    depth: z,
-                    fullSize,
-                    proj: this.projection,
-                  }),
-                  N: (vbaoTileNormalDecodeFn as any)({ tile: normals, i: uint(i) }),
-                  code: bitAnd(
-                    shiftRight(
-                      normals.element(shiftRight(i, uint(2))),
-                      uint(bitAnd(i, int(3))).mul(uint(8)),
-                    ),
-                    uint(255),
-                  ),
-                  fullSize,
-                  proj: this.projection,
-                }),
-              )
-            })
-            storeUnit(packed, i, access)
-          },
-        )
-        return packed
-      })(),
-    )
+          }
+        })
+        if (velocity === null) storeUnit(packed, i, access.x)
+        else {
+          const word = uint(floor(access.x.clamp(0, 1).mul(4095).add(0.5)))
+            .add(uint(access.y).shiftLeft(uint(12)))
+            .shiftLeft(uint(bitAnd(i, int(1))).mul(uint(16)))
+          const slot = shiftRight(bitAnd(i, int(7)) as any, uint(1)) as any
+          If(i.lessThan(int(8)), () => {
+            packed.element(slot).addAssign(word)
+          }).Else(() => {
+            packedHigh.element(slot).addAssign(word)
+          })
+        }
+      })
+      return packed
+    })()
+    this.blendMaterial.fragmentNode =
+      velocity === null ? (outputStruct as any)(blend) : (outputStruct as any)(blend, packedHigh)
 
     this.resolveMaterial.fragmentNode = (Fn as any)(() => {
       const pixel = floor(screenCoordinate.xy).add(this.margin).toVar('vbaoPackedPixel')
@@ -429,9 +537,11 @@ export class VBAOPackedNode extends TempNode<'float'> {
       const result = float(1).toVar('vbaoPackedResult')
       If(depth.lessThan(float(1)), () => {
         result.assign(
-          (vbaoPackedUpsampleFn as any)({
+          ((velocity === null ? vbaoPackedUpsampleFn : vbaoPackedUpsampleHistoryFn) as any)({
             depthTiles: tilesDepth,
-            aoTiles: tilesBlend,
+            ...(velocity === null
+              ? { aoTiles: tilesBlend }
+              : { aoTiles: tiles.low, highTiles: tiles.high }),
             normalTiles: tilesNormal,
             pixel,
             P: viewPosition(p, depth),
@@ -458,6 +568,8 @@ export class VBAOPackedNode extends TempNode<'float'> {
     this.depthTiles.dispose()
     this.aoTiles.dispose()
     this.blendTiles.dispose()
+    this.previousDepthTiles.dispose()
+    for (const target of this.history) target.dispose()
     this.output.dispose()
     for (const material of this.materials()) material.dispose()
     super.dispose()

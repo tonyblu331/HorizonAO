@@ -5,7 +5,19 @@ import {
   type Scene,
   type WebGPURenderer,
 } from 'three/webgpu'
-import { float, mrt, normalView, output, pass, rtt, screenUV, uniform, vec3, vec4 } from 'three/tsl'
+import {
+  float,
+  mrt,
+  normalView,
+  output,
+  pass,
+  rtt,
+  screenUV,
+  uniform,
+  vec3,
+  vec4,
+  velocity,
+} from 'three/tsl'
 import { ao as gtao } from 'three/addons/tsl/display/GTAONode.js'
 import { denoise } from 'three/addons/tsl/display/DenoiseNode.js'
 import { CortaoNode } from 'cortao.js'
@@ -27,6 +39,10 @@ export const AO_METHODS = {
   packedWide: {
     label: 'Packed, wide frame',
     detail: 'Packed, with the scene drawn 5% past each screen edge',
+  },
+  packedHistory: {
+    label: 'Packed, with history',
+    detail: 'Packed, reusing previous frames. Needs a velocity texture',
   },
   cortao: { label: 'CORTAO', detail: 'cortao.js 0.6.0 defaults, half resolution, no history' },
   n8ao: { label: 'N8AO', detail: 'WebGPU port, 16 samples, full resolution' },
@@ -60,10 +76,18 @@ export function createAoComparison(
   // Same scene with a margin. Only drawn for the method that uses it, in place of scenePass.
   const widePass = new GuardBandPassNode(scene, camera, 0.05, { samples: 0 })
   widePass.setMRT(mrt({ output, normal: normalView }))
-  const owned: { dispose: () => void }[] = [scenePass, widePass]
+  // Same scene with velocity, so the other methods do not pay for it.
+  const movingPass = pass(scene, camera, { samples: 0 })
+  movingPass.setMRT(mrt({ output, normal: normalView, velocity }))
+  const owned: { dispose: () => void }[] = [scenePass, widePass, movingPass]
   const own = <T extends { dispose: () => void }>(node: T) => {
     owned.push(node)
     return node
+  }
+
+  const guide = (method: AoMethod, name: 'output' | 'depth') => {
+    if (method === 'packedWide') return widePass.getScreenNode(name)
+    return (method === 'packedHistory' ? movingPass : scenePass).getTextureNode(name)
   }
 
   const build: Record<AoMethod, () => Scalar> = {
@@ -83,10 +107,19 @@ export function createAoComparison(
           { radius: AO_RADIUS, guardBand: widePass.guardBand },
         ),
       ).getTextureNode().r,
+    packedHistory: () =>
+      own(
+        new VBAOPackedNode(
+          movingPass.getTextureNode('depth'),
+          movingPass.getTextureNode('normal'),
+          camera,
+          { radius: AO_RADIUS, velocity: movingPass.getTextureNode('velocity') },
+        ),
+      ).getTextureNode().r,
     cortao: () => {
       const node = own(new CortaoNode(depth, () => camera))
       node.radius.value = AO_RADIUS
-      // HorizonAO keeps no history either.
+      // Its history is off, as for every method but `packedHistory`.
       node.temporal = false
       return node.getTextureNode().r
     },
@@ -147,9 +180,7 @@ export function createAoComparison(
   const accessibility = (method: AoMethod): Scalar => {
     const found =
       built.get(method) ??
-      ((method === 'packedWide' ? widePass.getScreenNode('depth') : depth).r
-        .lessThan(1)
-        .select(build[method](), 1) as unknown as Scalar)
+      (guide(method, 'depth').r.lessThan(1).select(build[method](), 1) as unknown as Scalar)
     built.set(method, found)
     return found
   }
@@ -162,10 +193,9 @@ export function createAoComparison(
     pipelines.set(key, found)
     return found
   }
-  const wideColor = widePass.getScreenNode()
   const picture = (method: AoMethod, aoOnly: boolean) => {
     const ao = accessibility(method)
-    return aoOnly ? vec3(ao) : (method === 'packedWide' ? wideColor : color).rgb.mul(ao)
+    return aoOnly ? vec3(ao) : guide(method, 'output').rgb.mul(ao)
   }
 
   const render: AoComparison['render'] = (left, right, aoOnly) => {

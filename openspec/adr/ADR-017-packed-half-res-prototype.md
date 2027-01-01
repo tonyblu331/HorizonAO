@@ -31,7 +31,7 @@ Both include the final texture: R16F for the default, R8 for packed. Packed AO i
 
 ## Trade-offs
 
-- No receiver confidence, so softness, polish and temporal stay on `VBAONode`.
+- No receiver confidence, so softness and polish stay on `VBAONode`. History is opt-in, see ADR-018.
 - Perspective cameras only.
 - Uses the projected-area kernel, so the look differs from the default at equal settings.
 - Each packed read is 128 bits against 32 for a depth read.

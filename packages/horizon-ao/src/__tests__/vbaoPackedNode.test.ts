@@ -70,11 +70,79 @@ describe('VBAOPackedNode', () => {
   })
 })
 
+describe('history', () => {
+  const sizes = { width: 1920, height: 1080 }
+  const make = (velocity?: never) => {
+    const node = new VBAOPackedNode(
+      float(1) as never,
+      float(1) as never,
+      new PerspectiveCamera(),
+      velocity === undefined ? {} : { velocity },
+    )
+    node.setSize(sizes.width, sizes.height)
+    return node as unknown as {
+      history: RenderTarget[]
+      blendTiles: RenderTarget
+      depthTiles: RenderTarget
+      previousDepthTiles: RenderTarget
+      historyReady: { value: number }
+      startHistoryFrame: () => void
+      resetHistory: () => void
+      setSize: (width: number, height: number) => void
+      dispose: () => void
+    }
+  }
+
+  it('is off without a velocity texture and then holds nothing', () => {
+    const node = make()
+    expect(node.history.map((t) => t.width)).toEqual([1, 1])
+    expect(node.previousDepthTiles.width).toBe(1)
+    expect(node.blendTiles.width).toBe(240)
+  })
+
+  it('takes no more memory than the default path', () => {
+    const node = make(float(0) as never)
+    expect(node.blendTiles.width).toBe(1)
+    expect(node.history.map((t) => t.textures.length)).toEqual([2, 2])
+    const bytes = estimateVbaoPackedBytes(sizes.width, sizes.height, 0, true)
+    expect(bytes).toBe(240 * 135 * 16 * 8 + sizes.width * sizes.height)
+    expect(bytes).toBeLessThanOrEqual(estimateVbaoDefaultBytes(sizes.width, sizes.height))
+  })
+
+  it('swaps its targets each frame', () => {
+    const node = make(float(0) as never)
+    const [a, b] = node.history
+    const { depthTiles, previousDepthTiles } = node
+    node.startHistoryFrame()
+    expect(node.history).toEqual([b, a])
+    expect(node.depthTiles).toBe(previousDepthTiles)
+    expect(node.previousDepthTiles).toBe(depthTiles)
+  })
+
+  it('forgets on a new size and on request, but not otherwise', () => {
+    const node = make(float(0) as never)
+    node.historyReady.value = 1
+    node.setSize(sizes.width, sizes.height)
+    expect(node.historyReady.value).toBe(1)
+    node.setSize(1280, 720)
+    expect(node.historyReady.value).toBe(0)
+    node.historyReady.value = 1
+    node.resetHistory()
+    expect(node.historyReady.value).toBe(0)
+  })
+
+  it('gives each frame count four bits beside twelve bits of AO', () => {
+    const frames = Number(kernelSource.match(/const HISTORY_FRAMES = (\d+)/)?.[1])
+    expect(frames).toBeGreaterThan(1)
+    expect(frames).toBeLessThanOrEqual(15)
+  })
+})
+
 describe('rotation blend', () => {
   // Rotations repeat every four half-res pixels. Any window that does not give each one the
   // same total weight favors some directions.
   it('gives every rotation the same weight', () => {
-    const blend = kernelSource.slice(kernelSource.indexOf('fn vbaoPackedBlend('))
+    const blend = kernelSource.slice(kernelSource.indexOf('fn vbaoPackedBlend'))
     const before = Number(blend.match(/let first = middle - (\d+);/)?.[1])
     const after = Number(blend.match(/min\(min\(corner \+ 3, middle \+ (\d+)\)/)?.[1])
     const [, border, rim] =
