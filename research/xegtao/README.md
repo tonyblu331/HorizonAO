@@ -7,6 +7,9 @@ second scene that none of our tuning had seen: Khronos's Sponza.
 distance, CORTAO did better. Packed's new `fade` closes that gap at equal time, see
 [Distance fade](#distance-fade).**
 
+Later, [three-gtvbao](../three-gtvbao/README.md) matched Packed at equal time and beat it at
+higher cost. It is not in the tables below.
+
 ## Results
 
 Mean error (RMSE) against ray tracing over 12 views per scene, lower is better. 640×360,
