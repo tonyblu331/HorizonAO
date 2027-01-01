@@ -11,7 +11,7 @@ Not finding a match does not prove there is none.
 | Clamped frame history | `three-gtvbao` clamps to the 3x3 neighbourhood [3]; Packed clamps by rotation spread | Small twist |
 | Distance fade on newly covered sectors | [1], Algorithm 1 counts newly covered sectors, but for bounced light; its AO is a plain count | Small extension |
 | 16 half-size depths in one RGBA32Uint texel | CORTAO packs one depth and normal in 32 bits [7]; `gl_ssao` splits depth into 16 layers [6] | No match found; engineering |
-| Hidden and passed shares | MiniEngine's 50% rule [8], see below | No exact match found; best candidate |
+| Hidden and passed shares | MiniEngine's 50% rule [8], see below | No exact match found, but [no better than 50%](#the-50-test) |
 
 ## Hidden and passed shares
 
@@ -29,19 +29,45 @@ What limits the claim:
 - **Ray marching behind surfaces** [12] skips hits beyond the thickness and carries on, but does not
   turn that into a blocked share.
 
-What may still be new: shares measured per direction inside a visibility mask, split by whether the
+What may be new: shares measured per direction inside a visibility mask, split by whether the
 direction comes back into view, from a single depth buffer. [1] names a better per-pixel thickness
-guess as future work.
+guess as future work. New is not the same as useful, as the next test shows.
 
-## Before claiming it
+## The 50% test
 
-1. Replace 70% / 10% with a flat 50%. If that does as well, the claim falls. NOT RUN.
+Is the split worth having, or does one flat share do as well? Only the two shares changed. The
+rules were written first. "Best flat" is one number tuned on views already used (0.42 for a hard
+radius, 0.62 with the fade); it got Sponza views to tune on, which the split never did. Then 12
+fresh views per scene were scored once.
+
+| RMSE, lower is better | Split 70% / 10% | Flat 50% | Best flat | No share |
+|---|---:|---:|---:|---:|
+| Bistro, hard radius | 0.0988 | 0.0996 | 0.1000 | 0.1095 |
+| Sponza, hard radius | 0.1080 | 0.1050 | 0.1043 | 0.1086 |
+| Bistro, 1 - d/r fade | 0.0843 | 0.0841 | 0.0835 | 0.0884 |
+| Sponza, 1 - d/r fade | 0.0752 | 0.0746 | 0.0747 | 0.0766 |
+
+- **The split fails.** With the hard radius it had to win 9 of 12 views in both scenes. Against
+  flat 50% it wins 8 in Bistro, by 0.8%, which is within noise, and 5 in Sponza, where it is 2.8%
+  worse.
+- **Counting hidden directions at all helps clearly in Bistro** (10% with a hard radius), but not
+  reliably in Sponza. MiniEngine's rule already covers that idea.
+- **Other splits would not have saved it.** On the tuning views, the best pair of shares for both
+  scenes together beat flat 50% by under 1%.
+- Not tested: thin objects on their own, flicker, and the time saved by dropping the split.
+
+Numbers and cameras: [flat-share.json](flat-share.json).
+
+## Still open
+
+1. Flat 50% against the split: DONE, the claim falls.
 2. Compare directly with `three-gtvbao` and MiniEngine. NOT RUN.
 3. Time it on real GPUs, and score a scene never used for tuning. NOT RUN.
 4. Read US patent 8698805 B1 (volumetric obscurance), which discusses what lies behind a depth
    sample. The page could not be opened.
 
-Scope, if these hold: a short paper, a poster or a JCGT article. Too small for a main-track paper.
+No idea found here would carry a paper alone. What remains is an engineering write-up: the packed
+pipeline, its cost, and a fair comparison, including this negative result.
 
 ## Not read
 
