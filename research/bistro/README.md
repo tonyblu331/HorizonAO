@@ -118,6 +118,8 @@ synthetic seeds 601 to 608.
 
 - Better on all twelve Bistro views, and on eleven of twelve against one share raised
   until the picture is equally dark (0.117). So this is not just a darker picture.
+  A [later test](../prior-art/README.md#the-50-test) on fresh views did not confirm this: one
+  share of 50% does as well in Bistro and better in Sponza.
 - With a 1 − d/r fade it is slightly worse, on ten of twelve views. Full-resolution CORTAO
   (0.104) and GTAO (0.108) lead there.
 - Flicker rises a little: 3% over a 6° turn in Bistro, 4% on the synthetic scenes.
