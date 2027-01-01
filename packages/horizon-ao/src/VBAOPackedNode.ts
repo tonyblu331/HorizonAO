@@ -104,7 +104,7 @@ export interface VBAOPackedNodeOptions extends VBAONodeOptions {
   readonly fade?: number
   /**
    * Traces half as many pixels, with fewer samples, and blends over a wider window, except in
-   * tiles that show something thin. It takes about 30% less time on a software renderer, less
+   * tiles that show something thin. It takes about 20% less time on a software renderer, less
    * where much is thin. It costs a few percent of accuracy and flickers more, which `velocity`
    * takes out again. Default false.
    */
@@ -173,7 +173,8 @@ function withRawContrast(options: VBAONodeOptions): VBAONodeOptions {
  * 1. pack: 16 half-res depths go into one RGBA32Uint texel
  * 2. trace: 2 slices x 10 steps, rotated over a 4x4 block, 16 AO bytes per texel,
  *    and 16 normals of 8 bits in a second one. Directions the depth buffer cannot
- *    judge count as partly blocked. `fast` traces every other pixel, 1 slice x 12 steps
+ *    judge count as partly blocked. `fast` traces every other pixel, 2 slices x 8 steps
+ *    or, with `velocity`, 1 x 12, except in tiles that show something thin
  * 3. blend: a depth and normal aware mix that brings the rotations together
  * 4. resolve: four taps to full resolution, in a texture or, with `inline`, in your shader
  *
@@ -449,7 +450,8 @@ export class VBAOPackedNode extends TempNode<'float'> {
       })(),
     )
 
-    const traceFn = vbaoPackedTraceFn(this.fades, this.fast) as any
+    const steady = this.velocityNode === null
+    const traceFn = vbaoPackedTraceFn(this.fades, this.fast, steady) as any
     const packedNormal = property('uvec4', 'vbaoPackedNormal') as any
     this.traceMaterial.fragmentNode = (outputStruct as any)(
       (Fn as any)(() => {

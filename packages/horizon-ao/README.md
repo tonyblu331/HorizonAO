@@ -27,7 +27,8 @@ By default everything inside `radius` counts in full. `fade: 1` makes things cou
 further away they are, down to nothing at `radius`. Values between mix the two.
 
 `fast: true` traces every other pixel with fewer samples, except around thin things such as
-rails. It costs a few percent of accuracy and flickers more on its own, so pair it with `velocity`:
+rails. It costs a few percent of accuracy and flickers a little more on its own, so pair it with
+`velocity` if you can:
 
 ```ts
 const ao = vbaoPacked(depthNode, normalNode, camera, {

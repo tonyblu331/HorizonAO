@@ -163,12 +163,16 @@ const HISTORY_STILL = [0.1, 0.003] as const
  * 12 steps, on a checkerboard. Its pixels hold the even half of the 16 rotations, 8 in all.
  * Tiles that are thin keep the full trace even then.
  *
+ * `steady` traces 2 slices of 8 steps in place of that one. Flicker is the noise of too few
+ * directions, so this lowers it where no history does. Samples further apart step over more, so
+ * each stands for more depth.
+ *
  * With `fade`, a hit at distance d blocks 1 - fade * d / radius of its directions. Samples go
  * outward, so the first one to cover a sector is the nearest hit in that direction.
  */
-const traceSource = (fade: boolean, fast: boolean) => `
+export const vbaoPackedTraceSource = (fade: boolean, fast: boolean, steady: boolean) => `
 fn vbaoPackedTrace${fade ? 'Fade' : ''}(tiles: texture_2d<u32>, halfPixel: vec2<f32>, pixel: vec2<f32>, P: vec3<f32>, N: vec3<f32>, fullSize: vec2<f32>, proj: vec4<f32>, radius: f32, thickness: f32${fade ? ', fade: f32' : ''}${fast ? ', thin: bool' : ''}) -> f32 {
-  ${fast ? 'let slices = select(1, 2, thin);\n  let steps = select(12, 10, thin);' : 'const slices = 2;\n  const steps = 10;'}
+  ${fast ? `let slices = ${steady ? '2' : 'select(1, 2, thin)'};\n  let steps = select(${steady ? 8 : 12}, 10, thin);` : 'const slices = 2;\n  const steps = 10;'}
   let turns = ${fast ? 'select(8.0, 16.0, thin)' : '16.0'};
   // A 4x4 Bayer matrix, 4 bits each.
   let order = vec2<u32>(0x6e4ca280u, 0x5d7f91b3u);
@@ -190,7 +194,7 @@ fn vbaoPackedTrace${fade ? 'Fade' : ''}(tiles: texture_2d<u32>, halfPixel: vec2<
   var open = 0.0;
   var mass = 0.0;
   for (var i = 0; i < slices; i++) {
-    let phi = (f32(i) + turn) * ${fast ? 'select(3.14159265359, 1.57079632679, thin)' : 1.57079632679};
+    let phi = (f32(i) + turn) * ${fast && !steady ? 'select(3.14159265359, 1.57079632679, thin)' : 1.57079632679};
     let S = T0 * cos(phi) + T1 * sin(phi);
     let B = cross(S, V);
     let flat = N - B * dot(N, B);
@@ -246,7 +250,7 @@ fn vbaoPackedTrace${fade ? 'Fade' : ''}(tiles: texture_2d<u32>, halfPixel: vec2<
         }
         if (!near) { continue; }
         let inv = inverseSqrt(dot(X, X));
-        let k = min(thickness, sqrt(d2) * 0.95) * inv;
+        let k = min(${fast && steady ? 'thickness * select(1.5, 1.0, thin)' : 'thickness'}, sqrt(d2) * 0.95) * inv;
         let b = vbaoPackedArea(x + k * x, y + k * (y - far), sg, cg, norm);
         // The same view ray from the back of the sample to where it leaves the AO radius.
         let w = dot(D, X) * inv;
@@ -279,8 +283,8 @@ fn vbaoPackedTrace${fade ? 'Fade' : ''}(tiles: texture_2d<u32>, halfPixel: vec2<
   return open / max(mass, 1e-4);
 }`
 const traceIncludes = [vbaoPackedAreaFn, vbaoTileDepthDecodeFn, vbaoPackedFullPixelFn] as never
-export const vbaoPackedTraceFn = (fade: boolean, fast: boolean) =>
-  wgslFn(traceSource(fade, fast), traceIncludes)
+export const vbaoPackedTraceFn = (fade: boolean, fast: boolean, steady: boolean) =>
+  wgslFn(vbaoPackedTraceSource(fade, fast, steady), traceIncludes)
 
 /**
  * What one tile's blend reads, decoded once: its 4x4 pixels and a border on each side, of two

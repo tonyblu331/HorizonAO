@@ -15,7 +15,7 @@ import {
   estimateVbaoPackedBytes,
 } from '../index'
 import nodeSource from '../VBAOPackedNode.ts?raw'
-import { vbaoPackedBlendSource } from '../vbaoPackedKernel'
+import { vbaoPackedBlendSource, vbaoPackedTraceSource } from '../vbaoPackedKernel'
 import kernelSource from '../vbaoPackedKernel.ts?raw'
 
 const inputs = [float(1) as never, float(1) as never] as const
@@ -290,6 +290,21 @@ describe('fast', () => {
   it('only looks for thin tiles when on', () => {
     expect(vbaoPackedBlendSource(false, false)).not.toContain('thin')
     expect(vbaoPackedBlendSource(false, true)).toContain('if (thin && ao == 0.0) { continue; }')
+  })
+
+  it('spends more directions only where no history steadies it', () => {
+    const steady = vbaoPackedTraceSource(false, true, true)
+    const history = vbaoPackedTraceSource(false, true, false)
+    expect(steady).toContain('let slices = 2;')
+    expect(steady).toContain('let steps = select(8, 10, thin);')
+    expect(history).toContain('let slices = select(1, 2, thin);')
+    expect(history).toContain('let steps = select(12, 10, thin);')
+    expect(steady).toContain('thickness * select(1.5, 1.0, thin)')
+    expect(history).not.toContain('thickness * select(')
+    expect(vbaoPackedTraceSource(false, false, true)).toBe(
+      vbaoPackedTraceSource(false, false, false),
+    )
+    expect(nodeSource).toContain('const steady = this.velocityNode === null')
   })
 
   it('traces the half of the 4x4 pattern whose rotations are 0 to 7', () => {

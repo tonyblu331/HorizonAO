@@ -18,7 +18,7 @@ Add `VBAOPackedNode` beside `VBAONode`.
 4. Upsample from the four nearest half-res pixels, weighed by plane, depth and facing.
 5. Optionally read depth and normals from a wider frame (`guardBand`, drawn by `GuardBandPassNode`). AO keeps the screen's size. Off by default, since the app must draw the wider frame.
 6. Optionally let AO fade with distance (`fade`, 0 to 1): a hit at distance d blocks `1 - fade * d / radius` of its directions. Samples go outward, so the first to cover a sector is its nearest hit, and needs no extra storage. This defines which AO is computed, and is not a curve on the result. Off by default, with its own shader, so the default output is unchanged.
-7. Optionally run faster (`fast`): trace only the even half of a checkerboard, 1 slice x 12 steps, and blend over 9x9 pixels. Those pixels hold 8 evenly spaced rotations, and each counts four times in the window. A tile keeps the full trace and the 5x5 blend if one of its pixels is over 2% nearer or deeper than both sides of it in its row or column. Off by default.
+7. Optionally run faster (`fast`): trace only the even half of a checkerboard, 1 slice x 12 steps, and blend over 9x9 pixels. Those pixels hold 8 evenly spaced rotations, and each counts four times in the window. A tile keeps the full trace and the 5x5 blend if one of its pixels is over 2% nearer or deeper than both sides of it in its row or column. Without history the checkerboard gets 2 slices x 8 steps, with samples 1.5 times thicker. Off by default.
 8. Default to contrast 1. A contrast curve is a look, never part of a score.
 
 ## Memory
@@ -44,6 +44,7 @@ With `inline: true` there is no final texture, and packed holds half: 0.92, 2.07
 - The blend first ran at full res with 25 taps and was the most expensive pass in software. At half res, packed takes about 40% less time there. Thin-object error on unseen scenes rises about 4%. See `research/contact`.
 - One slice of 20 steps was cheaper still and scored as well on Bistro. It was rejected because thin-object error on unseen scenes rose 19%.
 - `fast` takes about 30% less software time. On 48 unseen real views error rises 3.0%, and flicker 40 to 61% unless history is on, which is why it is not the default. On unseen synthetic slats and rails, thin-object error rises 4.3%, against 20.4% without the thin test, which costs about 9 ms of 84. See `research/bistro`.
+- Those figures are for 1 slice. 2 slices, used without history, cut flicker by 19% on 48 other views, to 11 to 27% above Packed's, for 8 ms and 2.1% more error.
 - The blend decodes each depth around a tile once into shader memory, 0.5 KB, or 1.2 KB with `fast`. That cut its software time by a third with the same picture. Real GPUs are not timed.
 - A 5% margin per side raises memory at 1080p to 4.59 MB, plus 21% on the app's own scene targets. It lowered error on ten new Bistro views by 6% and change over a camera turn by 13%. See `research/bistro`.
 - With `fade`, a hidden blocker is taken to be 0.6 radii away, as its real distance is unknown. Left unfaded, it darkened Sponza's vaults behind nearer arches. It adds 2 to 4% time in software. See `research/xegtao`.
