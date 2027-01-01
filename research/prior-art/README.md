@@ -78,7 +78,8 @@ Flat 50% is not a safe replacement either. Rules were written first: it holds up
 - **A better flat number does not fix that.** Fitted afterwards on those same scenes, the best one
   reaches 0.115 near thin objects with all pixels pooled, against 0.099 for the split.
 - **Caution:** the split's values were picked partly on other scenes from the same generator. The
-  gain has not shown up in Bistro or Sponza, so it is not a general result.
+  gain has not shown up in Bistro or Sponza, and hardly in [two more real
+  scenes](#two-more-real-scenes), so it is not a general result.
 - With the 1 - d/r fade, Bistro and Sponza differ by under 2.3% on every row.
 - Thin areas come from ray-traced positions: near an object under 10 pixels wide that stands at
   least 0.1 m in front. Four Bistro views have none and are left out.
@@ -86,12 +87,40 @@ Flat 50% is not a safe replacement either. Rules were written first: it holds up
 
 Per-view numbers: [thin-flicker.json](thin-flicker.json).
 
+### Two more real scenes
+
+Does the synthetic gain show up in real scenes full of thin objects? San Miguel (iron chairs,
+railings, lamps) and the UNC Power Plant (pipes, girders, stairs) were new to Packed. Rules were
+written first: a win needs flat 50% to be over 2% worse near thin objects, an interval above 0, and
+the split better on 75% of views. The general claim needed a win in both.
+
+| Error near thin objects, hard radius | Split | Flat 50% | Change | Split better on | Verdict |
+|---|---:|---:|---:|---:|---|
+| San Miguel | 0.1574 | 0.1609 | +2.3% (0.5 to 4.3) | 7 of 11 | tie |
+| Power Plant | 0.1555 | 0.1632 | +5.0% (-0.3 to 12.3) | 8 of 12 | tie |
+
+- **Two ties, so no general claim.** The split leans ahead in both, but by little. One Power Plant
+  view with few thin pixels makes most of that gap; without it, the change is +1.6%.
+- **Whole image, hard radius:** flat is 1.6% worse in San Miguel (0.6 to 2.6) and 2.4% worse in
+  Power Plant (0.0 to 4.8).
+- **With the 1 - d/r fade** it is even: near thin objects, flat is 1.4% better in San Miguel and 1.3%
+  worse in Power Plant, where the interval spans 0.
+- **Flicker:** flat is 1.8% higher in San Miguel over the whole image; the rest is within noise.
+- **Some share is clearly worth having.** With none, error near thin objects rises 21% and 24%.
+- Same score code as above. The Power Plant views start at random heights, as its walkways are
+  stacked. Cut-out foliage blocks rays and is not scored.
+
+Numbers and cameras: [third-scene.json](third-scene.json). The meshes are not in this repository:
+San Miguel, by Guillermo M. Leal Llaguno, is free for research and education with attribution; the
+Power Plant, from the University of North Carolina at Chapel Hill, allows no commercial use. Both
+come from the [McGuire Computer Graphics Archive](https://casual-effects.com/data).
+
 ## Still open
 
-1. Flat 50% against the split: DONE. The split helps only in the synthetic scenes, so a general
-   claim falls. A third real scene with many thin objects would settle it. NOT RUN.
+1. Flat 50% against the split: DONE. A clear win in the synthetic scenes only; about even
+   in four real ones. The general claim falls.
 2. Compare directly with `three-gtvbao` and MiniEngine. NOT RUN.
-3. Time it on real GPUs, and score a scene never used for tuning. NOT RUN.
+3. Time it on real GPUs. NOT RUN.
 4. Read US patent 8698805 B1 (volumetric obscurance), which discusses what lies behind a depth
    sample. The page could not be opened.
 
