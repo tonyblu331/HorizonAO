@@ -103,7 +103,10 @@ export function estimateVbaoPackedBytes(
   return tiles * 16 * (history ? 8 : 4) + width * height
 }
 
-/** Bytes held by the default half-res path: RG16F raw plus the R16F full-res resolve. */
+/**
+ * Bytes held by the default half-res path: RG16F raw plus the R16F full-res resolve. Its
+ * 512x512 blue noise, 1.05 MB at any size, is not counted.
+ */
 export function estimateVbaoDefaultBytes(width: number, height: number): number {
   return Math.round(width / 2) * Math.round(height / 2) * 4 + width * height * 2
 }

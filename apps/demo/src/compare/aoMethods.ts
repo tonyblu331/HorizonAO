@@ -1,4 +1,5 @@
 import {
+  RGFormat,
   RenderPipeline,
   type Node,
   type PerspectiveCamera,
@@ -79,6 +80,8 @@ export function createAoComparison(
   // Same scene with velocity, so the other methods do not pay for it.
   const movingPass = pass(scene, camera, { samples: 0 })
   movingPass.setMRT(mrt({ output, normal: normalView, velocity }))
+  // Velocity has two channels. Four would take twice the memory.
+  movingPass.getTexture('velocity').format = RGFormat
   const owned: { dispose: () => void }[] = [scenePass, widePass, movingPass]
   const own = <T extends { dispose: () => void }>(node: T) => {
     owned.push(node)
