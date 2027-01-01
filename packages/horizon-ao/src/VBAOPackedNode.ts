@@ -69,6 +69,7 @@ import {
   vbaoTileDepthEncodeFn,
   vbaoTileNormalDecodeFn,
   vbaoTileNormalEncodeFn,
+  vbaoTileThinFn,
 } from './vbaoPackedKernel'
 import { guardBandMargin } from './GuardBandPassNode'
 import { type Node, type SampleableNode } from './vbaoUtils'
@@ -457,6 +458,11 @@ export class VBAOPackedNode extends TempNode<'float'> {
           this.thickness,
           this.radius.mul(float(VBAO_CONTACT_THICKNESS_RADIUS_RATIO)),
         ).toVar('vbaoPackedThickness')
+        const thin = this.fast
+          ? (vbaoTileThinFn as any)({
+              tile: tilesDepth.load(ivec2(floor(screenCoordinate.xy) as any)),
+            }).toVar('vbaoTraceThin')
+          : null
         ;(Loop as any)(
           { start: int(0), end: int(16), type: 'int', condition: '<' },
           ({ i }: any) => {
@@ -480,16 +486,28 @@ export class VBAOPackedNode extends TempNode<'float'> {
                   radius: this.radius,
                   thickness: baseThickness,
                   ...(this.fades ? { fade: this.fade } : {}),
+                  ...(thin === null ? {} : { thin }),
                 })
                 access.assign(
                   float(1).sub(float(1).sub(raw.clamp(0, 1).pow(this.contrast)).mul(this.strength)),
                 )
               }
-              // The blend fills the other half of the checkerboard.
-              if (this.fast) If(half.x.add(half.y).mod(2).lessThan(0.5), trace)
-              else trace()
+              if (thin === null) trace()
+              else {
+                // The rest are not traced. The blend skips them and fills them in.
+                If(thin.or(half.x.add(half.y).mod(2).lessThan(0.5)), trace).Else(() => {
+                  access.assign(float(-1))
+                })
+              }
             })
-            storeUnit(packed, i, access)
+            // With `fast`, 0 is kept for pixels that were not traced.
+            storeUnit(
+              packed,
+              i,
+              this.fast
+                ? access.lessThan(float(0)).select(float(0), access.max(float(1 / 255)))
+                : access,
+            )
           },
         )
         return packed
@@ -544,6 +562,9 @@ export class VBAOPackedNode extends TempNode<'float'> {
         fullSize,
       }).toVar('vbaoBlendDepths')
       const normals = tilesNormal.load(cell).toVar('vbaoBlendNormals')
+      const thin = this.fast
+        ? (vbaoTileThinFn as any)({ tile: depths }).toVar('vbaoBlendThin')
+        : null
       ;(Loop as any)({ start: int(0), end: int(16), type: 'int', condition: '<' }, ({ i }: any) => {
         const half = blockPixel(i).toVar('vbaoBlendHalf')
         const z = (vbaoTileDepthDecodeFn as any)({ tile: depths, i: uint(i) }).toVar('vbaoBlendZ')
@@ -565,6 +586,7 @@ export class VBAOPackedNode extends TempNode<'float'> {
               ),
               uint(255),
             ),
+            ...(thin === null ? {} : { thin }),
             fullSize,
             proj: this.projection,
           }
