@@ -76,6 +76,41 @@ describe('VBAOPackedNode', () => {
   })
 })
 
+describe('inline', () => {
+  const make = (inline: boolean) =>
+    new VBAOPackedNode(...inputs, new PerspectiveCamera(), inline ? { inline } : {})
+
+  it('makes no full-size texture and has half the memory', () => {
+    const node = make(true)
+    node.setSize(1920, 1080)
+    const { output, blendTiles } = node as unknown as Record<string, RenderTarget>
+    expect(output?.width).toBe(1)
+    expect(blendTiles?.width).toBe(240)
+    expect(estimateVbaoPackedBytes(1920, 1080, 0, false, true)).toBe(240 * 135 * 16 * 4)
+  })
+
+  it('skips the last draw', () => {
+    const draws = [false, true].map((inline) => {
+      let count = 0
+      const renderer = new Proxy({} as Record<string | symbol, unknown>, {
+        get: (held, key) => {
+          if (key === 'render') return () => void (count += 1)
+          if (key === 'getDrawingBufferSize') return (size: Vector2) => size.set(64, 64)
+          return key in held ? held[key] : () => null
+        },
+      })
+      make(inline).updateBefore({ renderer } as never)
+      return count
+    })
+    expect(draws).toEqual([4, 3])
+  })
+
+  it('says so when asked for the texture', () => {
+    expect(() => make(true).getTextureNode()).toThrow(/inline makes no AO texture/)
+    expect(make(false).getTextureNode()).toBeDefined()
+  })
+})
+
 describe('history', () => {
   const sizes = { width: 1920, height: 1080 }
   const make = (velocity?: never) => {

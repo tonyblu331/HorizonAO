@@ -15,5 +15,13 @@ half resolution, with a joint bilateral upsample.
 `VBAOPackedNode` is an opt-in prototype for perspective cameras. It may change or
 be removed. See `openspec/adr/ADR-017-packed-half-res-prototype.md`.
 
+If one full-screen shader uses the AO, `inline: true` halves its memory. There is then no
+AO texture, so use the node itself:
+
+```ts
+const ao = vbaoPacked(depthNode, normalNode, camera, { radius: 1, inline: true })
+pipeline.outputNode = vec4(color.rgb.mul(ao), 1)
+```
+
 The package is not published to npm and is not release-ready. See
 `openspec/adr/ADR-015-release-gap-closure-verdict.md`.

@@ -28,6 +28,15 @@
    },
    "notNeeded": []
   },
+  "packedInline": {
+   "texturesMB": 2.07,
+   "buffersKB": 0,
+   "afterResizeMB": 0,
+   "added": {
+    "rgba32uint 240x135": 4
+   },
+   "notNeeded": []
+  },
   "packedWide": {
    "texturesMB": 13.47,
    "buffersKB": 1717,
@@ -144,6 +153,15 @@
    "added": {
     "rgba32uint 160x90": 4,
     "r8unorm 1280x720": 1
+   },
+   "notNeeded": []
+  },
+  "packedInline": {
+   "texturesMB": 0.92,
+   "buffersKB": 0,
+   "afterResizeMB": 0,
+   "added": {
+    "rgba32uint 160x90": 4
    },
    "notNeeded": []
   },

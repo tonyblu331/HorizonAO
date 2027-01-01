@@ -223,6 +223,7 @@ Megabytes of 10^6 bytes. A driver may pad them.
 | Method | 1080p | 720p | What it is at 1080p |
 |---|---:|---:|---|
 | Packed | 4.15 | 1.84 | Four tile textures, and AO at full size |
+| Packed, no AO texture | 2.07 | 0.92 | The four tile textures |
 | Packed, wider frame | 13.47 | 6.14 | 4.59 of AO, 8.88 for the larger scene textures |
 | Packed, history | 14.52 | 6.45 | 6.22 of AO, 8.29 for velocity |
 | HorizonAO | 7.27 | 3.81 | 6.22 of AO, 1.05 of blue noise |
@@ -232,7 +233,11 @@ Megabytes of 10^6 bytes. A driver may pad them.
 | GTAO | 26.97 | 12.00 | 2.09 is GTAO. The rest is our target for its denoiser |
 | SSAO | 24.88 | 11.06 | All of it is our target |
 
-- GTAO and SSAO store less than Packed if their filter runs in the app's last pass. `/compare`
+- `inline: true` works AO out in the app's own shader. Every pixel is within the 8-bit
+  rounding of the texture it replaces, with and without history and the wider frame, on
+  three views at two sizes. It took about 2% less time on a software renderer. With
+  history it holds 4.15 at 1080p instead of 6.22.
+- GTAO and SSAO also store less if their filter runs in the app's last pass. `/compare`
   keeps their result in a texture with depth, at three.js's default format.
 - An app that already has velocity, for TAA say, pays 6.22 for history. Store it as
   `RGFormat`: with the default four channels it takes 16.59.

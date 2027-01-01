@@ -29,6 +29,8 @@ Add `VBAOPackedNode` beside `VBAONode`.
 
 Both include the final texture: R16F for the default, R8 for packed. Packed AO is stored in 8 bits before the upsample anyway. A unit test fails if packed ever reaches the default.
 
+With `inline: true` there is no final texture, and packed holds half: 0.92, 2.07 and 3.69 MB. The upsample runs in the app's shader instead. It is off by default, because every shader that reads AO then repeats the upsample, and AO cannot be blurred or sampled at other places. That shader must cover the whole screen.
+
 ## Trade-offs
 
 - No receiver confidence, so softness and polish stay on `VBAONode`. History is opt-in, see ADR-018.

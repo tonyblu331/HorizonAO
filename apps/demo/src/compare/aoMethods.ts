@@ -41,6 +41,10 @@ export const AO_METHODS = {
     label: 'Packed, wide frame',
     detail: 'Packed, with the scene drawn 5% past each screen edge',
   },
+  packedInline: {
+    label: 'Packed, no AO texture',
+    detail: 'Packed, with its last step inside the final shader. Half the memory',
+  },
   packedHistory: {
     label: 'Packed, with history',
     detail: 'Packed, reusing previous frames. Needs a velocity texture',
@@ -110,6 +114,10 @@ export function createAoComparison(
           { radius: AO_RADIUS, guardBand: widePass.guardBand },
         ),
       ).getTextureNode().r,
+    packedInline: () =>
+      own(
+        new VBAOPackedNode(depth, normal, camera, { radius: AO_RADIUS, inline: true }),
+      ) as unknown as Scalar,
     packedHistory: () =>
       own(
         new VBAOPackedNode(
