@@ -54,13 +54,42 @@ fresh views per scene were scored once.
   reliably in Sponza. MiniEngine's rule already covers that idea.
 - **Other splits would not have saved it.** On the tuning views, the best pair of shares for both
   scenes together beat flat 50% by under 1%.
-- Not tested: thin objects on their own, flicker, and the time saved by dropping the split.
 
 Numbers and cameras: [flat-share.json](flat-share.json).
 
+### Thin objects and flicker
+
+Flat 50% is not a safe replacement either. Rules were written first: it holds up if it is at most
+2% worse than the split everywhere. Hard radius, flat 50% against the split, with 95% intervals:
+
+| Lower is better | Split | Flat 50% | Change | Verdict |
+|---|---:|---:|---:|---|
+| Thin objects, 24 synthetic scenes | 0.1028 | 0.1190 | +15.8% (11.4 to 20.6) | fails |
+| Thin objects, Bistro | 0.1436 | 0.1460 | +1.6% (-1.1 to 4.4) | holds |
+| Thin objects, Sponza | 0.1222 | 0.1188 | -2.8% (-4.5 to -1.1) | holds, better |
+| Flicker, synthetic | 0.0189 | 0.0188 | -0.8% (-2.0 to 0.4) | holds |
+| Flicker x1000, Bistro | 6.78 | 6.83 | +0.7% (-1.7 to 3.4) | holds |
+| Flicker x1000, Sponza | 4.81 | 4.78 | -0.8% (-1.6 to 0.1) | holds |
+| Flicker x1000 near thin objects, Bistro | 17.1 | 17.1 | +0.2% (-2.7 to 2.8) | holds |
+| Flicker x1000 near thin objects, Sponza | 9.26 | 9.62 | +4.0% (0.8 to 7.8) | fails |
+
+- **The split stays.** In the synthetic scenes, full of slats and railings, it wins on 22 of 24 near
+  thin objects and on all 24 overall (flat is 13% worse).
+- **A better flat number does not fix that.** Fitted afterwards on those same scenes, the best one
+  reaches 0.115 near thin objects with all pixels pooled, against 0.099 for the split.
+- **Caution:** the split's values were picked partly on other scenes from the same generator. The
+  gain has not shown up in Bistro or Sponza, so it is not a general result.
+- With the 1 - d/r fade, Bistro and Sponza differ by under 2.3% on every row.
+- Thin areas come from ray-traced positions: near an object under 10 pixels wide that stands at
+  least 0.1 m in front. Four Bistro views have none and are left out.
+- Not tested: the time saved by dropping the split.
+
+Per-view numbers: [thin-flicker.json](thin-flicker.json).
+
 ## Still open
 
-1. Flat 50% against the split: DONE, the claim falls.
+1. Flat 50% against the split: DONE. The split helps only in the synthetic scenes, so a general
+   claim falls. A third real scene with many thin objects would settle it. NOT RUN.
 2. Compare directly with `three-gtvbao` and MiniEngine. NOT RUN.
 3. Time it on real GPUs, and score a scene never used for tuning. NOT RUN.
 4. Read US patent 8698805 B1 (volumetric obscurance), which discusses what lies behind a depth
