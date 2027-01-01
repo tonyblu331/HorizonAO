@@ -1,0 +1,240 @@
+{
+ "1920x1080": {
+  "off": {
+   "texturesMB": 0,
+   "buffersKB": 0,
+   "afterResizeMB": 0,
+   "added": {},
+   "notNeeded": []
+  },
+  "horizon": {
+   "texturesMB": 7.27,
+   "buffersKB": 0,
+   "afterResizeMB": 0,
+   "added": {
+    "r16float 1920x1080": 1,
+    "rg16float 960x540": 1,
+    "rgba8unorm 512x512": 1
+   },
+   "notNeeded": []
+  },
+  "packed": {
+   "texturesMB": 4.15,
+   "buffersKB": 0,
+   "afterResizeMB": 0,
+   "added": {
+    "rgba32uint 240x135": 4,
+    "r8unorm 1920x1080": 1
+   },
+   "notNeeded": []
+  },
+  "packedWide": {
+   "texturesMB": 13.47,
+   "buffersKB": 1717,
+   "afterResizeMB": 0,
+   "added": {
+    "rgba16float 2112x1192": 2,
+    "depth24plus 2112x1192": 1,
+    "rgba32uint 264x149": 4,
+    "r8unorm 1920x1080": 1
+   },
+   "notNeeded": [
+    "rgba16float 1920x1080",
+    "rgba16float 1920x1080",
+    "depth24plus 1920x1080"
+   ]
+  },
+  "packedHistory": {
+   "texturesMB": 14.52,
+   "buffersKB": 83,
+   "afterResizeMB": 0,
+   "added": {
+    "rg16float 1920x1080": 1,
+    "rgba32uint 240x135": 8,
+    "r8unorm 1920x1080": 1
+   },
+   "notNeeded": []
+  },
+  "cortao": {
+   "texturesMB": 8.85,
+   "buffersKB": 2,
+   "afterResizeMB": 0,
+   "added": {
+    "r32float 960x540": 1,
+    "rgba8unorm 960x540": 2,
+    "rgba8unorm 24x24": 1,
+    "r8unorm 960x540": 1,
+    "r8unorm 1920x1080": 1
+   },
+   "notNeeded": []
+  },
+  "cortaoHistory": {
+   "texturesMB": 17.14,
+   "buffersKB": 2,
+   "afterResizeMB": 0,
+   "added": {
+    "r32float 960x540": 1,
+    "rgba8unorm 960x540": 2,
+    "rgba8unorm 24x24": 1,
+    "r8unorm 960x540": 1,
+    "rgba16float 960x540": 2,
+    "r8unorm 1920x1080": 1
+   },
+   "notNeeded": []
+  },
+  "n8ao": {
+   "texturesMB": 66.42,
+   "buffersKB": 1,
+   "afterResizeMB": 0,
+   "added": {
+    "rgba16float 1920x1080": 3,
+    "rgba8unorm 1920x1080": 2,
+    "rgba8unorm 128x128": 1,
+    "rgba8unorm 1x1": 2
+   },
+   "notNeeded": []
+  },
+  "gtao": {
+   "texturesMB": 26.97,
+   "buffersKB": 1,
+   "afterResizeMB": 0,
+   "added": {
+    "rgba16float 1920x1080": 1,
+    "depth24plus 1920x1080": 1,
+    "r8unorm 1920x1080": 1,
+    "rgba8unorm 5x5": 1,
+    "rgba8unorm 64x64": 1
+   },
+   "notNeeded": []
+  },
+  "ssao": {
+   "texturesMB": 24.88,
+   "buffersKB": 0,
+   "afterResizeMB": 0,
+   "added": {
+    "rgba16float 1920x1080": 1,
+    "depth24plus 1920x1080": 1
+   },
+   "notNeeded": []
+  }
+ },
+ "1280x720": {
+  "off": {
+   "texturesMB": 0,
+   "buffersKB": 0,
+   "afterResizeMB": 0,
+   "added": {},
+   "notNeeded": []
+  },
+  "horizon": {
+   "texturesMB": 3.81,
+   "buffersKB": 0,
+   "afterResizeMB": 0,
+   "added": {
+    "r16float 1280x720": 1,
+    "rg16float 640x360": 1,
+    "rgba8unorm 512x512": 1
+   },
+   "notNeeded": []
+  },
+  "packed": {
+   "texturesMB": 1.84,
+   "buffersKB": 0,
+   "afterResizeMB": 0,
+   "added": {
+    "rgba32uint 160x90": 4,
+    "r8unorm 1280x720": 1
+   },
+   "notNeeded": []
+  },
+  "packedWide": {
+   "texturesMB": 6.14,
+   "buffersKB": 1717,
+   "afterResizeMB": 0,
+   "added": {
+    "rgba16float 1408x800": 2,
+    "depth24plus 1408x800": 1,
+    "rgba32uint 176x100": 4,
+    "r8unorm 1280x720": 1
+   },
+   "notNeeded": [
+    "rgba16float 1280x720",
+    "rgba16float 1280x720",
+    "depth24plus 1280x720"
+   ]
+  },
+  "packedHistory": {
+   "texturesMB": 6.45,
+   "buffersKB": 83,
+   "afterResizeMB": 0,
+   "added": {
+    "rg16float 1280x720": 1,
+    "rgba32uint 160x90": 8,
+    "r8unorm 1280x720": 1
+   },
+   "notNeeded": []
+  },
+  "cortao": {
+   "texturesMB": 3.95,
+   "buffersKB": 2,
+   "afterResizeMB": 0,
+   "added": {
+    "r32float 640x360": 1,
+    "rgba8unorm 640x360": 2,
+    "rgba8unorm 24x24": 1,
+    "r8unorm 640x360": 1,
+    "r8unorm 1280x720": 1
+   },
+   "notNeeded": []
+  },
+  "cortaoHistory": {
+   "texturesMB": 7.64,
+   "buffersKB": 2,
+   "afterResizeMB": 0,
+   "added": {
+    "r32float 640x360": 1,
+    "rgba8unorm 640x360": 2,
+    "rgba8unorm 24x24": 1,
+    "r8unorm 640x360": 1,
+    "rgba16float 640x360": 2,
+    "r8unorm 1280x720": 1
+   },
+   "notNeeded": []
+  },
+  "n8ao": {
+   "texturesMB": 29.56,
+   "buffersKB": 1,
+   "afterResizeMB": 0,
+   "added": {
+    "rgba16float 1280x720": 3,
+    "rgba8unorm 1280x720": 2,
+    "rgba8unorm 128x128": 1,
+    "rgba8unorm 1x1": 2
+   },
+   "notNeeded": []
+  },
+  "gtao": {
+   "texturesMB": 12,
+   "buffersKB": 1,
+   "afterResizeMB": 0,
+   "added": {
+    "rgba16float 1280x720": 1,
+    "depth24plus 1280x720": 1,
+    "r8unorm 1280x720": 1,
+    "rgba8unorm 5x5": 1,
+    "rgba8unorm 64x64": 1
+   },
+   "notNeeded": []
+  },
+  "ssao": {
+   "texturesMB": 11.06,
+   "buffersKB": 0,
+   "afterResizeMB": 0,
+   "added": {
+    "rgba16float 1280x720": 1,
+    "depth24plus 1280x720": 1
+   },
+   "notNeeded": []
+  }
+ }
+}

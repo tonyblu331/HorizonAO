@@ -47,7 +47,7 @@ History is 16 bits per half-res pixel: 12 of AO, 4 of frame count.
 
 - Without `velocity`, output is bit-identical and nothing extra is allocated.
 - With it, memory at 1080p goes from 4.15 to 6.22 MB, the same as the default path. The
-  app's velocity target comes on top.
+  app's velocity target comes on top: 8.29 MB as `RGFormat`, 16.59 MB by default.
 - AO takes about 7% longer on a software renderer. GPU timing is pending.
 - AO may still lag for a few frames near fast objects. In the worst tuning runs, with a
   moving camera, error around a box moving in depth rose about 3%.

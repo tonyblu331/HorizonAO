@@ -215,6 +215,37 @@ Not tested: morph targets, and a full TRAA pass on top of the jitter. Design and
 [ADR-018](../../openspec/adr/ADR-018-packed-history.md), per-view numbers in
 [history.json](history.json) and [history-gaps.json](history-gaps.json).
 
+## Memory
+
+Counted from every GPU texture each method creates on `/compare`, less the scene alone.
+Megabytes of 10^6 bytes. A driver may pad them.
+
+| Method | 1080p | 720p | What it is at 1080p |
+|---|---:|---:|---|
+| Packed | 4.15 | 1.84 | Four tile textures, and AO at full size |
+| Packed, wider frame | 13.47 | 6.14 | 4.59 of AO, 8.88 for the larger scene textures |
+| Packed, history | 14.52 | 6.45 | 6.22 of AO, 8.29 for velocity |
+| HorizonAO | 7.27 | 3.81 | 6.22 of AO, 1.05 of blue noise |
+| CORTAO | 8.85 | 3.95 | |
+| CORTAO, history | 17.14 | 7.64 | 8.29 of it is history |
+| N8AO | 66.42 | 29.56 | Full size. Draws its own picture too |
+| GTAO | 26.97 | 12.00 | 2.09 is GTAO. The rest is our target for its denoiser |
+| SSAO | 24.88 | 11.06 | All of it is our target |
+
+- GTAO and SSAO store less than Packed if their filter runs in the app's last pass. `/compare`
+  keeps their result in a texture with depth, at three.js's default format.
+- An app that already has velocity, for TAA say, pays 6.22 for history. Store it as
+  `RGFormat`: with the default four channels it takes 16.59.
+- Packed's textures match `estimateVbaoPackedBytes` exactly. `estimateVbaoDefaultBytes`
+  leaves out the blue noise.
+- A resize and back returns every method to the same size.
+- Making and dropping Packed 30 times, or drawing 1200 frames, leaves no textures behind.
+  The few small buffers left are the same without any AO.
+- JavaScript memory grew by 0.9 MB over 2800 frames with Packed, 0.8 MB without any AO.
+
+Per-texture lists are in [memory.json](memory.json). To run it again, start the demo and use
+`node memory.mjs`, with `CHROME` and `URL` set if needed.
+
 ## Wider frame
 
 `GuardBandPassNode` draws the scene a little past each screen edge. Packed reads that
