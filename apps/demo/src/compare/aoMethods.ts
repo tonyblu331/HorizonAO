@@ -37,6 +37,14 @@ export const AO_METHODS = {
   off: { label: 'No AO', detail: 'The scene alone' },
   horizon: { label: 'HorizonAO', detail: 'Default samples, half resolution' },
   packed: { label: 'HorizonAO Packed', detail: 'Prototype, half resolution' },
+  packedFast: {
+    label: 'Packed, fast',
+    detail: 'Packed, tracing every other pixel with fewer samples',
+  },
+  packedFastHistory: {
+    label: 'Packed, fast, with history',
+    detail: 'The fast one, reusing previous frames. Needs a velocity texture',
+  },
   packedFade: {
     label: 'Packed, fading',
     detail: 'Packed, counting things less the further away they are',
@@ -98,8 +106,19 @@ export function createAoComparison(
 
   const guide = (method: AoMethod, name: 'output' | 'depth') => {
     if (method === 'packedWide') return widePass.getScreenNode(name)
-    return (method === 'packedHistory' ? movingPass : scenePass).getTextureNode(name)
+    const moving = method === 'packedHistory' || method === 'packedFastHistory'
+    return (moving ? movingPass : scenePass).getTextureNode(name)
   }
+
+  const withHistory = (fast: boolean) =>
+    own(
+      new VBAOPackedNode(
+        movingPass.getTextureNode('depth'),
+        movingPass.getTextureNode('normal'),
+        camera,
+        { radius: AO_RADIUS, velocity: movingPass.getTextureNode('velocity'), fast },
+      ),
+    ).getTextureNode().r
 
   const build: Record<AoMethod, () => Scalar> = {
     off: () => float(1),
@@ -109,6 +128,11 @@ export function createAoComparison(
       ).getTextureNode().r,
     packed: () =>
       own(new VBAOPackedNode(depth, normal, camera, { radius: AO_RADIUS })).getTextureNode().r,
+    packedFast: () =>
+      own(
+        new VBAOPackedNode(depth, normal, camera, { radius: AO_RADIUS, fast: true }),
+      ).getTextureNode().r,
+    packedFastHistory: () => withHistory(true),
     packedFade: () =>
       own(
         new VBAOPackedNode(depth, normal, camera, { radius: AO_RADIUS, fade: 1 }),
@@ -126,19 +150,11 @@ export function createAoComparison(
       own(
         new VBAOPackedNode(depth, normal, camera, { radius: AO_RADIUS, inline: true }),
       ) as unknown as Scalar,
-    packedHistory: () =>
-      own(
-        new VBAOPackedNode(
-          movingPass.getTextureNode('depth'),
-          movingPass.getTextureNode('normal'),
-          camera,
-          { radius: AO_RADIUS, velocity: movingPass.getTextureNode('velocity') },
-        ),
-      ).getTextureNode().r,
+    packedHistory: () => withHistory(false),
     cortao: () => {
       const node = own(new CortaoNode(depth, () => camera))
       node.radius.value = AO_RADIUS
-      // Its history is off, as for every method but `packedHistory`.
+      // Its history is off, as for every method but the ones named so.
       node.temporal = false
       return node.getTextureNode().r
     },

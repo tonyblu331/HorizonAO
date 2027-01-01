@@ -15,6 +15,7 @@ import {
   estimateVbaoPackedBytes,
 } from '../index'
 import nodeSource from '../VBAOPackedNode.ts?raw'
+import { vbaoPackedBlendSource } from '../vbaoPackedKernel'
 import kernelSource from '../vbaoPackedKernel.ts?raw'
 
 const inputs = [float(1) as never, float(1) as never] as const
@@ -233,21 +234,64 @@ describe('history', () => {
 describe('rotation blend', () => {
   // Rotations repeat every four half-res pixels. Any window that does not give each one the
   // same total weight favors some directions.
-  it('gives every rotation the same weight', () => {
-    const blend = kernelSource.slice(kernelSource.indexOf('fn vbaoPackedBlend'))
-    const before = Number(blend.match(/let first = middle - (\d+);/)?.[1])
-    const after = Number(blend.match(/min\(min\(corner \+ 3, middle \+ (\d+)\)/)?.[1])
-    const [, border, rim] =
-      blend.match(/select\(1\.0, ([\d.]+), abs\(x - middle\.x\) == (\d+)\)/) ?? []
-    expect(blend).toContain(`select(1.0, ${border}, abs(y - middle.y) == ${rim})`)
-    expect([before, after]).toEqual([2, 2])
-    for (const middle of [0, 1, 6, 11]) {
-      const weight = [0, 0, 0, 0]
-      for (let i = middle - before; i <= middle + after; i += 1) {
-        const share = Math.abs(i - middle) === Number(rim) ? Number(border) : 1
-        weight[((i % 4) + 4) % 4] = (weight[((i % 4) + 4) % 4] ?? 0) + share
+  it.each([
+    ['default', false, 1],
+    ['fast', true, 4],
+  ] as const)('gives every traced rotation the same weight, %s', (_, fast, each) => {
+    const code = vbaoPackedBlendSource(false, fast)
+    const before = Number(code.match(/floor\(halfPixel\)\) - (\d+);/)?.[1])
+    const size = Number(code.match(/y < (\d+)u; y\+\+/)?.[1])
+    const [, border, rim] = code.match(/select\(1\.0, ([\d.]+), \(y & (\d+)u\) == 0u\)/) ?? []
+    expect(code).toContain(`select(1.0, ${border}, (x & ${rim}u) == 0u)`)
+    expect(size).toBe(2 * before + 1)
+    const share = (i: number) => ((i & Number(rim)) === 0 ? Number(border) : 1)
+    for (const [midX, midY] of [
+      [0, 0],
+      [1, 0],
+      [6, 3],
+      [11, 9],
+    ] as const) {
+      const weight = new Map<string, number>()
+      const firstX = midX - before
+      const firstY = midY - before
+      for (let y = 0; y < size; y += 1) {
+        for (let x = fast ? (y + firstX + firstY) & 1 : 0; x < size; x += fast ? 2 : 1) {
+          const key = `${(firstX + x) & 3},${(firstY + y) & 3}`
+          weight.set(key, (weight.get(key) ?? 0) + share(x) * share(y))
+        }
       }
-      expect(weight).toEqual([1, 1, 1, 1])
+      expect([...weight.values()]).toEqual(Array(fast ? 8 : 16).fill(each))
     }
+  })
+})
+
+describe('fast', () => {
+  const make = (fast?: boolean) =>
+    new VBAOPackedNode(...inputs, new PerspectiveCamera(), fast === undefined ? {} : { fast })
+
+  it('is off by default', () => {
+    expect([make().fast, make(true).fast]).toEqual([false, true])
+  })
+
+  it('takes no more memory', () => {
+    const widths = [false, true].map((fast) => {
+      const node = make(fast)
+      node.setSize(1920, 1080)
+      const { aoTiles, blendTiles } = node as unknown as Record<string, RenderTarget>
+      return [aoTiles?.width, blendTiles?.width]
+    })
+    expect(widths[1]).toEqual(widths[0])
+  })
+
+  it('traces the half of the 4x4 pattern whose rotations are 0 to 7', () => {
+    const [low, high] = (kernelSource.match(/let order = vec2<u32>\((\w+)u, (\w+)u\)/) ?? [])
+      .slice(1)
+      .map(Number) as [number, number]
+    const even: number[] = []
+    for (let i = 0; i < 16; i += 1) {
+      const turn = ((i < 8 ? low : high) >>> (4 * (i & 7))) & 15
+      if (((i & 3) + (i >> 2)) % 2 === 0) even.push(turn)
+    }
+    expect(even.sort((a, b) => a - b)).toEqual([0, 1, 2, 3, 4, 5, 6, 7])
   })
 })

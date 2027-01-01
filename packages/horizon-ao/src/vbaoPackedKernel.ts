@@ -1,4 +1,4 @@
-import { wgslFn } from 'three/tsl'
+import { wgsl, wgslFn } from 'three/tsl'
 
 /** One tile covers 4x4 half-res pixels, which is 8x8 full-res pixels. */
 export const VBAO_TILE_SPAN = 8
@@ -129,21 +129,23 @@ const HISTORY_BRIEF = 1
 const HISTORY_STILL = [0.1, 0.003] as const
 
 /**
- * Sky visibility for one half-res pixel: 2 slices, 2 sides, 10 steps.
+ * Sky visibility for one half-res pixel: 2 slices, 2 sides, 10 steps. With `fast`, 1 slice and
+ * 12 steps, on a checkerboard. Its pixels hold the even half of the 16 rotations, 8 in all.
  *
  * With `fade`, a hit at distance d blocks 1 - fade * d / radius of its directions. Samples go
  * outward, so the first one to cover a sector is the nearest hit in that direction.
  */
-const traceSource = (fade: boolean) => `
+const traceSource = (fade: boolean, fast: boolean) => `
 fn vbaoPackedTrace${fade ? 'Fade' : ''}(tiles: texture_2d<u32>, halfPixel: vec2<f32>, pixel: vec2<f32>, P: vec3<f32>, N: vec3<f32>, fullSize: vec2<f32>, proj: vec4<f32>, radius: f32, thickness: f32${fade ? ', fade: f32' : ''}) -> f32 {
-  var order = array<f32, 16>(0.0, 8.0, 2.0, 10.0, 12.0, 4.0, 14.0, 6.0, 3.0, 11.0, 1.0, 9.0, 15.0, 7.0, 13.0, 5.0);
+  // A 4x4 Bayer matrix, 4 bits each.
+  let order = vec2<u32>(0x6e4ca280u, 0x5d7f91b3u);
   let home = vec2<i32>(halfPixel);
   let halfSize = vec2<i32>(ceil(fullSize * 0.5));
-  let turn = (order[(home.x & 3) + 4 * (home.y & 3)] + 0.5) / 16.0;
-  let shift = (order[(home.y & 3) + 4 * ((home.x + 2) & 3)] + 0.5) / 16.0;
+  let turn = (f32((order[u32(home.y >> 1u) & 1u] >> u32(4 * ((home.x & 3) + 4 * (home.y & 1)))) & 15u) + 0.5) / ${fast ? 8 : 16}.0;
+  let shift = (f32((order[1u - (u32(home.x >> 1u) & 1u)] >> u32(4 * ((home.y & 3) + 4 * (home.x & 1)))) & 15u) + 0.5) / ${fast ? 8 : 16}.0;
   let V = normalize(-P);
   let T0 = normalize(select(cross(V, vec3<f32>(0.0, 1.0, 0.0)), cross(V, vec3<f32>(1.0, 0.0, 0.0)), abs(V.x) < 0.9));
-  let T1 = normalize(cross(V, T0));
+  let T1 = cross(V, T0);
   let reach = radius + thickness;
   let depth = -P.z;
   let far = length(P);
@@ -154,10 +156,10 @@ fn vbaoPackedTrace${fade ? 'Fade' : ''}(tiles: texture_2d<u32>, halfPixel: vec2<
   var tile = vec4<u32>(0u);
   var open = 0.0;
   var mass = 0.0;
-  for (var i = 0; i < 2; i++) {
-    let phi = (f32(i) + turn) * 1.57079632679;
-    let S = normalize(T0 * cos(phi) + T1 * sin(phi));
-    let B = normalize(cross(S, V));
+  for (var i = 0; i < ${fast ? 1 : 2}; i++) {
+    let phi = (f32(i) + turn) * ${fast ? 3.14159265359 : 1.57079632679};
+    let S = T0 * cos(phi) + T1 * sin(phi);
+    let B = cross(S, V);
     let flat = N - B * dot(N, B);
     let len = sqrt(max(dot(flat, flat), 1e-8));
     let Q = flat / len;
@@ -182,11 +184,11 @@ fn vbaoPackedTrace${fade ? 'Fade' : ''}(tiles: texture_2d<u32>, halfPixel: vec2<
       let ndc = end.xy * proj.xy / max(-end.z, 1e-4) - proj.zw;
       let goal = (ndc * vec2<f32>(0.5, -0.5) + 0.5) * fullSize - 0.5;
       let jitter = fract(shift + f32(i) * 0.5 + f32(side) * 0.25);
-      for (var j = 0; j < 10; j++) {
+      for (var j = 0; j < ${fast ? 12 : 10}; j++) {
         if ((mask & sideBits) == sideBits) { break; }
-        let t = (f32(j) + jitter) / 10.0;
+        let t = (f32(j) + jitter) / ${fast ? 12 : 10}.0;
         let at = mix(pixel, goal, t * sqrt(t));
-        if (any(at < vec2<f32>(-0.5)) || any(at > fullSize - 0.5)) { lost[side] += 1.0 / 10.0; continue; }
+        if (any(at < vec2<f32>(-0.5)) || any(at > fullSize - 0.5)) { lost[side] += 1.0 / ${fast ? 12 : 10}.0; continue; }
         let h = clamp(vec2<i32>(floor((at + 0.5) * 0.5)), vec2<i32>(0), halfSize - 1);
         if (all(h == home)) { continue; }
         let cell = h >> vec2<u32>(2u);
@@ -244,8 +246,46 @@ fn vbaoPackedTrace${fade ? 'Fade' : ''}(tiles: texture_2d<u32>, halfPixel: vec2<
   return open / max(mass, 1e-4);
 }`
 const traceIncludes = [vbaoPackedAreaFn, vbaoTileDepthDecodeFn, vbaoPackedFullPixelFn] as never
-export const vbaoPackedTraceFn = wgslFn(traceSource(false), traceIncludes)
-export const vbaoPackedTraceFadeFn = wgslFn(traceSource(true), traceIncludes)
+export const vbaoPackedTraceFn = (fade: boolean, fast: boolean) =>
+  wgslFn(traceSource(fade, fast), traceIncludes)
+
+/**
+ * What one tile's blend reads, decoded once: its 4x4 pixels and a border on each side, of two
+ * pixels or, with `fast`, four.
+ */
+const nearTexels = (fast: boolean) =>
+  wgsl(`
+var<private> vbaoNearDepth: array<f32, ${fast ? 144 : 64}>;
+// AO in bits 0-7, normal in bits 8-15.
+var<private> vbaoNearWord: array<u32, ${fast ? 144 : 64}>;
+`)
+
+/** Fills them for the tile at cell. Off screen and sky get depth -1. Returns the tile's depths. */
+const gatherSource = (fast: boolean) => `
+fn vbaoPackedGather(depthTiles: texture_2d<u32>, aoTiles: texture_2d<u32>, normalTiles: texture_2d<u32>, cell: vec2<i32>, fullSize: vec2<f32>) -> vec4<u32> {
+  let halfSize = vec2<i32>(ceil(fullSize * 0.5));
+  for (var block = 0; block < 9; block++) {
+    let side = vec2<i32>(block % 3, block / 3) - 1;
+    let corner = (cell + side) * 4;
+    let depths = textureLoad(depthTiles, cell + side, 0);
+    let values = textureLoad(aoTiles, cell + side, 0);
+    let normals = textureLoad(normalTiles, cell + side, 0);
+    let lo = select(vec2<i32>(0), vec2<i32>(${fast ? 0 : 2}), side < vec2<i32>(0));
+    let hi = select(vec2<i32>(3), vec2<i32>(${fast ? 3 : 1}), side > vec2<i32>(0));
+    for (var y = lo.y; y <= hi.y; y++) {
+      for (var x = lo.x; x <= hi.x; x++) {
+        let h = corner + vec2<i32>(x, y);
+        let i = u32(x + 4 * y);
+        let inside = all(h >= vec2<i32>(0)) && all(h < halfSize);
+        let at = u32((side.x * 4 + x + ${fast ? 4 : 2}) + ${fast ? 12 : 8} * (side.y * 4 + y + ${fast ? 4 : 2}));
+        let bit = 8u * (i & 3u);
+        vbaoNearDepth[at] = select(-1.0, vbaoTileDepthDecode(depths, i), inside);
+        vbaoNearWord[at] = ((values[i >> 2u] >> bit) & 255u) | (((normals[i >> 2u] >> bit) & 255u) << 8u);
+      }
+    }
+  }
+  return textureLoad(depthTiles, cell, 0);
+}`
 
 /**
  * Half-res blend of the 16 rotations around one pixel, held to its own plane.
@@ -253,14 +293,14 @@ export const vbaoPackedTraceFadeFn = wgslFn(traceSource(true), traceIncludes)
  * pixels must also face a similar way. The ramp is wide because stored normals
  * are only good to a few degrees.
  *
+ * With `fast` the window is 9x9, and its checkerboard holds each rotation four times.
  * With `spread` it also returns how far the rotations lie apart, which bounds history.
  */
-const blendSource = (spread: boolean) => `
-fn vbaoPackedBlend${spread ? 'Spread' : ''}(depthTiles: texture_2d<u32>, aoTiles: texture_2d<u32>, normalTiles: texture_2d<u32>, halfPixel: vec2<f32>, P: vec3<f32>, N: vec3<f32>, code: u32, fullSize: vec2<f32>, proj: vec4<f32>) -> ${spread ? 'vec2<f32>' : 'f32'} {
-  let halfSize = vec2<i32>(ceil(fullSize * 0.5));
-  // A centered 5x5 window. Its border counts half, so each rotation still counts once.
-  let middle = vec2<i32>(floor(halfPixel));
-  let first = middle - 2;
+export const vbaoPackedBlendSource = (spread: boolean, fast: boolean) => `
+fn vbaoPackedBlend${spread ? 'Spread' : ''}(place: u32, halfPixel: vec2<f32>, P: vec3<f32>, N: vec3<f32>, code: u32, fullSize: vec2<f32>, proj: vec4<f32>) -> ${spread ? 'vec2<f32>' : 'f32'} {
+  // A centered window. Its border counts half, so each rotation counts equally.
+  let first = vec2<i32>(floor(halfPixel)) - ${fast ? 4 : 2};
+  let corner = (place & 3u) + ${fast ? 12 : 8}u * (place >> 2u);
   let depth = -P.z;
   // In units of depth: a pixel at depth z lies z * (level + slope . pixel) - rest off the plane.
   let scale = 1.0 / depth;
@@ -272,39 +312,30 @@ fn vbaoPackedBlend${spread ? 'Spread' : ''}(depthTiles: texture_2d<u32>, aoTiles
   var looseSum = 0.0;
   var looseMass = 1e-9;
   ${spread ? 'var squares = 0.0;' : ''}
-  for (var block = 0; block < 4; block++) {
-    let corner = ((first >> vec2<u32>(2u)) + vec2<i32>(block & 1, block >> 1u)) * 4;
-    let lo = max(max(corner, first), vec2<i32>(0));
-    let hi = min(min(corner + 3, middle + 2), halfSize - 1);
-    if (any(lo > hi)) { continue; }
-    let depths = textureLoad(depthTiles, corner >> vec2<u32>(2u), 0);
-    let values = textureLoad(aoTiles, corner >> vec2<u32>(2u), 0);
-    let normals = textureLoad(normalTiles, corner >> vec2<u32>(2u), 0);
-    for (var y = lo.y; y <= hi.y; y++) {
-      let rowShare = select(1.0, 0.5, abs(y - middle.y) == 2);
-      for (var x = lo.x; x <= hi.x; x++) {
-        let h = vec2<i32>(x, y);
-        let i = u32((x & 3) + 4 * (y & 3));
-        let z = vbaoTileDepthDecode(depths, i);
-        let near = z * scale - 1.0;
-        if (abs(near) > 0.14) { continue; }
-        let share = rowShare * select(1.0, 0.5, abs(x - middle.x) == 2);
-        let ao = f32((values[i >> 2u] >> (8u * (i & 3u))) & 255u);
-        let off = z * scale * (dot(vbaoPackedFullPixel(h, fullSize), slope) + level) - rest;
-        let loose = share / (1.0 + 4000.0 * near * near);
-        looseSum += loose * ao;
-        looseMass += loose;
-        let fit = 1.0 - 7000.0 * off * off;
-        if (fit <= 0.0) { continue; }
-        var tight = share * fit * fit;
-        // Most neighbors store the same normal, which needs no decoding.
-        if (((normals[i >> 2u] >> (8u * (i & 3u))) & 255u) != code) {
-          tight *= clamp((dot(vbaoTileNormalDecode(normals, i), N) - 0.5) * 2.5, 0.0, 1.0);
-        }
-        sum += tight * ao;
-        ${spread ? 'squares += tight * ao * ao;' : ''}
-        mass += tight;
+  for (var y = 0u; y < ${fast ? 9 : 5}u; y++) {
+    let rowShare = select(1.0, 0.5, (y & ${fast ? 7 : 3}u) == 0u);
+    for (var x = ${fast ? '(y + u32(first.x + first.y)) & 1u; x < 9u; x += 2u' : '0u; x < 5u; x++'}) {
+      let at = corner + x + ${fast ? 12 : 8}u * y;
+      let z = vbaoNearDepth[at];
+      let near = z * scale - 1.0;
+      if (abs(near) > 0.14) { continue; }
+      let share = rowShare * select(1.0, 0.5, (x & ${fast ? 7 : 3}u) == 0u);
+      let word = vbaoNearWord[at];
+      let ao = f32(word & 255u);
+      let off = z * scale * (dot(vbaoPackedFullPixel(first + vec2<i32>(vec2<u32>(x, y)), fullSize), slope) + level) - rest;
+      let loose = share / (1.0 + 4000.0 * near * near);
+      looseSum += loose * ao;
+      looseMass += loose;
+      let fit = 1.0 - 7000.0 * off * off;
+      if (fit <= 0.0) { continue; }
+      var tight = share * fit * fit;
+      // Most neighbors store the same normal, which needs no decoding.
+      if ((word >> 8u) != code) {
+        tight *= clamp((dot(vbaoTileNormalDecode(vec4<u32>(word >> 8u), 0u), N) - 0.5) * 2.5, 0.0, 1.0);
       }
+      sum += tight * ao;
+      ${spread ? 'squares += tight * ao * ao;' : ''}
+      mass += tight;
     }
   }
   if (mass > 0.02) {
@@ -319,8 +350,19 @@ const blendIncludes = [
   vbaoTileNormalDecodeFn,
   vbaoPackedFullPixelFn,
 ] as never
-export const vbaoPackedBlendFn = wgslFn(blendSource(false), blendIncludes)
-export const vbaoPackedBlendSpreadFn = wgslFn(blendSource(true), blendIncludes)
+
+/** The blend and the gather that must run before it. They share their texels. */
+export function vbaoPackedBlendFns(spread: boolean, fast: boolean) {
+  const texels = nearTexels(fast)
+  return {
+    gather: wgslFn(gatherSource(fast), [vbaoTileDepthDecodeFn, texels] as never),
+    blend: wgslFn(vbaoPackedBlendSource(spread, fast), [
+      vbaoTileNormalDecodeFn,
+      vbaoPackedFullPixelFn,
+      texels,
+    ] as never),
+  }
+}
 
 /**
  * Last frame's AO and frame count at a half-res position, or 0 where that frame shows

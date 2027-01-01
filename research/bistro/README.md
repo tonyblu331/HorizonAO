@@ -219,6 +219,55 @@ Not tested: morph targets, and a full TRAA pass on top of the jitter. Design and
 [ADR-018](../../openspec/adr/ADR-018-packed-history.md), per-view numbers in
 [history.json](history.json) and [history-gaps.json](history-gaps.json).
 
+## Faster
+
+Packed cost 134 ms at 640×360 on a software renderer against 56 ms for CORTAO. Two changes:
+
+- **For everyone:** the blend decodes each nearby depth once per tile, not once per use. 123 ms,
+  same picture (mean change 0.00005).
+- **`fast: true`, opt-in:** traces a checkerboard, 1 slice of 12 steps in place of 2 of 10, and
+  blends over 9x9. 77 ms, or 88 ms with history.
+
+12 new views in each of four scenes, scored once. Error is RMSE against ray tracing with a
+hard radius and no contrast. In brackets: views out of 12 with less error than CORTAO.
+
+| | Time | Bistro | Sponza | San Miguel | Power Plant |
+|---|---:|---:|---:|---:|---:|
+| Packed | 123 ms | 0.125 (12) | 0.121 (11) | 0.123 (12) | 0.132 (12) |
+| Packed, fast | 77 ms | 0.132 (11) | 0.121 (11) | 0.128 (12) | 0.137 (12) |
+| Packed, fast, with history | 88 ms | 0.130 (11) | 0.121 (11) | 0.126 (12) | 0.136 (12) |
+| CORTAO | 56 ms | 0.160 | 0.149 | 0.171 | 0.181 |
+
+| Flicker ×1000 while moving | Bistro | Sponza | San Miguel | Power Plant |
+|---|---:|---:|---:|---:|
+| Packed | 9.6 | 4.3 | 9.7 | 11.2 |
+| Packed, fast | 16.0 | 6.7 | 13.0 | 15.1 |
+| Packed, fast, with history | 6.3 | 2.0 | 4.2 | 6.6 |
+| Packed, with history | 4.5 | 1.6 | 3.6 | 5.5 |
+| CORTAO, without its history | 14.8 | 7.5 | 12.7 | 12.0 |
+
+- **The rule, written first:** at most 80 ms, at most 5% more error than Packed, less error than
+  CORTAO on 9 of 12 views in every scene, and less flicker than CORTAO in three scenes.
+- **Fast alone fails it.** Time and error pass (+3.5%), flicker does not: it beats CORTAO only in
+  Sponza, and is 34 to 66% above Packed's. So it is not the default.
+- **With history** it flickers less than plain Packed on all 48 views, with 2.4% more error, for
+  88 ms. That is over the 80 ms limit. History needs a velocity texture, which is not timed.
+- **With `fade`** fast costs more: 5.8% more error than faded Packed, and it beats CORTAO on 10, 8,
+  12 and 7 views.
+- **Thin objects are its weak spot.** In 24 synthetic scenes full of slats and rails, which were
+  used before, fast has 30% more error on thin objects, 14% more overall and 71% more flicker.
+  On thin objects in the four real scenes it is 2% better to 6% worse. Every other setup tried
+  that handled them better took 89 ms or more.
+- CORTAO is still faster, by 21 ms.
+- Not kept: fewer steps (+9% error at 6 steps), two slices on the checkerboard (less flicker,
+  more time), filling gaps between samples, wider spacing and other shares for hidden
+  directions (1% or less).
+- These times are from a CPU. On a GPU the shared decode trades texture reads for 0.5 to 1.2 KB
+  of shader memory per tile, which may suit some GPUs less. NOT RUN.
+
+Settings were picked on Bistro and Sponza views used before. Per-view numbers and cameras are in
+[fast.json](fast.json).
+
 ## Memory
 
 Counted from every GPU texture each method creates on `/compare`, less the scene alone.
