@@ -26,8 +26,8 @@ pipeline.outputNode = vec4(color.rgb.mul(ao), 1)
 By default everything inside `radius` counts in full. `fade: 1` makes things count less the
 further away they are, down to nothing at `radius`. Values between mix the two.
 
-`fast: true` traces every other pixel with fewer samples. It costs a few percent of accuracy,
-more on thin things such as rails, and flickers more on its own, so pair it with `velocity`:
+`fast: true` traces every other pixel with fewer samples, except around thin things such as
+rails. It costs a few percent of accuracy and flickers more on its own, so pair it with `velocity`:
 
 ```ts
 const ao = vbaoPacked(depthNode, normalNode, camera, {

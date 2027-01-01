@@ -235,16 +235,20 @@ describe('rotation blend', () => {
   // Rotations repeat every four half-res pixels. Any window that does not give each one the
   // same total weight favors some directions.
   it.each([
-    ['default', false, 1],
-    ['fast', true, 4],
-  ] as const)('gives every traced rotation the same weight, %s', (_, fast, each) => {
+    ['default', false, 2, 16],
+    ['fast', true, 4, 8],
+    ['fast, thin tile', true, 2, 16],
+  ] as const)('gives every traced rotation the same weight, %s', (_, fast, reach, kinds) => {
     const code = vbaoPackedBlendSource(false, fast)
-    const before = Number(code.match(/floor\(halfPixel\)\) - (\d+);/)?.[1])
-    const size = Number(code.match(/y < (\d+)u; y\+\+/)?.[1])
-    const [, border, rim] = code.match(/select\(1\.0, ([\d.]+), \(y & (\d+)u\) == 0u\)/) ?? []
-    expect(code).toContain(`select(1.0, ${border}, (x & ${rim}u) == 0u)`)
-    expect(size).toBe(2 * before + 1)
-    const share = (i: number) => ((i & Number(rim)) === 0 ? Number(border) : 1)
+    expect(code).toContain(`let reach = ${fast ? 'select(4, 2, thin)' : 2};`)
+    expect(code).toContain('let size = u32(2 * reach + 1);')
+    expect(code).toContain('let rim = u32(2 * reach - 1);')
+    const size = 2 * reach + 1
+    const rim = 2 * reach - 1
+    const [, border] = code.match(/select\(1\.0, ([\d.]+), \(y & rim\) == 0u\)/) ?? []
+    expect(code).toContain(`select(1.0, ${border}, (x & rim) == 0u)`)
+    const share = (i: number) => ((i & rim) === 0 ? Number(border) : 1)
+    const sparse = kinds === 8
     for (const [midX, midY] of [
       [0, 0],
       [1, 0],
@@ -252,15 +256,15 @@ describe('rotation blend', () => {
       [11, 9],
     ] as const) {
       const weight = new Map<string, number>()
-      const firstX = midX - before
-      const firstY = midY - before
+      const firstX = midX - reach
+      const firstY = midY - reach
       for (let y = 0; y < size; y += 1) {
-        for (let x = fast ? (y + firstX + firstY) & 1 : 0; x < size; x += fast ? 2 : 1) {
+        for (let x = sparse ? (y + firstX + firstY) & 1 : 0; x < size; x += sparse ? 2 : 1) {
           const key = `${(firstX + x) & 3},${(firstY + y) & 3}`
           weight.set(key, (weight.get(key) ?? 0) + share(x) * share(y))
         }
       }
-      expect([...weight.values()]).toEqual(Array(fast ? 8 : 16).fill(each))
+      expect([...weight.values()]).toEqual(Array(kinds).fill(sparse ? 4 : 1))
     }
   })
 })
@@ -281,6 +285,11 @@ describe('fast', () => {
       return [aoTiles?.width, blendTiles?.width]
     })
     expect(widths[1]).toEqual(widths[0])
+  })
+
+  it('only looks for thin tiles when on', () => {
+    expect(vbaoPackedBlendSource(false, false)).not.toContain('thin')
+    expect(vbaoPackedBlendSource(false, true)).toContain('if (thin && ao == 0.0) { continue; }')
   })
 
   it('traces the half of the 4x4 pattern whose rotations are 0 to 7', () => {

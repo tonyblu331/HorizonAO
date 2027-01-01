@@ -53,6 +53,36 @@ fn vbaoTileDepthDecode(tile: vec4<u32>, i: u32) -> f32 {
   return exp2(f32(tile.x & 1048575u) * 0.000030517578125 - 16.0 + f32(q) * root * root * 3.077871446e-08);
 }`)
 
+/** How much nearer or deeper than both sides a pixel must be to count as thin, in octaves (2%). */
+const THIN_STEP = 0.0286
+
+/**
+ * Whether a tile shows something thin, such as a rail, or a narrow gap: a pixel nearer, or
+ * deeper, than some pixel on both sides of it in its row or column. Sky counts as far away.
+ */
+export const vbaoTileThinFn = wgslFn(`
+fn vbaoTileThin(tile: vec4<u32>) -> bool {
+  let root = f32(tile.x >> 20u);
+  let gap = vec4<f32>(${THIN_STEP} / (root * root * 3.077871446e-08));
+  var m = mat4x4<f32>();
+  for (var i = 0u; i < 16u; i++) {
+    let bit = i * 6u;
+    let word = 1u + (bit >> 5u);
+    let at = bit & 31u;
+    var q = tile[word] >> at;
+    if (at > 26u) { q |= tile[word + 1u] << (32u - at); }
+    q &= 63u;
+    m[i >> 2u][i & 3u] = select(f32(q), 1e9, q == 63u);
+  }
+  for (var turn = 0; turn < 2; turn++) {
+    let near = max(min(m[0], max(m[2], m[3])) - m[1], min(max(m[0], m[1]), m[3]) - m[2]);
+    let deep = max(m[1] - max(m[0], min(m[2], m[3])), m[2] - max(min(m[0], m[1]), m[3]));
+    if (any(max(near, deep) > gap)) { return true; }
+    m = transpose(m);
+  }
+  return false;
+}`)
+
 /** Unit normal to 8 bits: an octahedral map with 4 bits per axis. */
 export const vbaoTileNormalEncodeFn = wgslFn(`
 fn vbaoTileNormalEncode(n: vec3<f32>) -> u32 {
@@ -131,18 +161,21 @@ const HISTORY_STILL = [0.1, 0.003] as const
 /**
  * Sky visibility for one half-res pixel: 2 slices, 2 sides, 10 steps. With `fast`, 1 slice and
  * 12 steps, on a checkerboard. Its pixels hold the even half of the 16 rotations, 8 in all.
+ * Tiles that are thin keep the full trace even then.
  *
  * With `fade`, a hit at distance d blocks 1 - fade * d / radius of its directions. Samples go
  * outward, so the first one to cover a sector is the nearest hit in that direction.
  */
 const traceSource = (fade: boolean, fast: boolean) => `
-fn vbaoPackedTrace${fade ? 'Fade' : ''}(tiles: texture_2d<u32>, halfPixel: vec2<f32>, pixel: vec2<f32>, P: vec3<f32>, N: vec3<f32>, fullSize: vec2<f32>, proj: vec4<f32>, radius: f32, thickness: f32${fade ? ', fade: f32' : ''}) -> f32 {
+fn vbaoPackedTrace${fade ? 'Fade' : ''}(tiles: texture_2d<u32>, halfPixel: vec2<f32>, pixel: vec2<f32>, P: vec3<f32>, N: vec3<f32>, fullSize: vec2<f32>, proj: vec4<f32>, radius: f32, thickness: f32${fade ? ', fade: f32' : ''}${fast ? ', thin: bool' : ''}) -> f32 {
+  ${fast ? 'let slices = select(1, 2, thin);\n  let steps = select(12, 10, thin);' : 'const slices = 2;\n  const steps = 10;'}
+  let turns = ${fast ? 'select(8.0, 16.0, thin)' : '16.0'};
   // A 4x4 Bayer matrix, 4 bits each.
   let order = vec2<u32>(0x6e4ca280u, 0x5d7f91b3u);
   let home = vec2<i32>(halfPixel);
   let halfSize = vec2<i32>(ceil(fullSize * 0.5));
-  let turn = (f32((order[u32(home.y >> 1u) & 1u] >> u32(4 * ((home.x & 3) + 4 * (home.y & 1)))) & 15u) + 0.5) / ${fast ? 8 : 16}.0;
-  let shift = (f32((order[1u - (u32(home.x >> 1u) & 1u)] >> u32(4 * ((home.y & 3) + 4 * (home.x & 1)))) & 15u) + 0.5) / ${fast ? 8 : 16}.0;
+  let turn = (f32((order[u32(home.y >> 1u) & 1u] >> u32(4 * ((home.x & 3) + 4 * (home.y & 1)))) & 15u) + 0.5) / turns;
+  let shift = (f32((order[1u - (u32(home.x >> 1u) & 1u)] >> u32(4 * ((home.y & 3) + 4 * (home.x & 1)))) & 15u) + 0.5) / turns;
   let V = normalize(-P);
   let T0 = normalize(select(cross(V, vec3<f32>(0.0, 1.0, 0.0)), cross(V, vec3<f32>(1.0, 0.0, 0.0)), abs(V.x) < 0.9));
   let T1 = cross(V, T0);
@@ -156,8 +189,8 @@ fn vbaoPackedTrace${fade ? 'Fade' : ''}(tiles: texture_2d<u32>, halfPixel: vec2<
   var tile = vec4<u32>(0u);
   var open = 0.0;
   var mass = 0.0;
-  for (var i = 0; i < ${fast ? 1 : 2}; i++) {
-    let phi = (f32(i) + turn) * ${fast ? 3.14159265359 : 1.57079632679};
+  for (var i = 0; i < slices; i++) {
+    let phi = (f32(i) + turn) * ${fast ? 'select(3.14159265359, 1.57079632679, thin)' : 1.57079632679};
     let S = T0 * cos(phi) + T1 * sin(phi);
     let B = cross(S, V);
     let flat = N - B * dot(N, B);
@@ -184,11 +217,11 @@ fn vbaoPackedTrace${fade ? 'Fade' : ''}(tiles: texture_2d<u32>, halfPixel: vec2<
       let ndc = end.xy * proj.xy / max(-end.z, 1e-4) - proj.zw;
       let goal = (ndc * vec2<f32>(0.5, -0.5) + 0.5) * fullSize - 0.5;
       let jitter = fract(shift + f32(i) * 0.5 + f32(side) * 0.25);
-      for (var j = 0; j < ${fast ? 12 : 10}; j++) {
+      for (var j = 0; j < steps; j++) {
         if ((mask & sideBits) == sideBits) { break; }
-        let t = (f32(j) + jitter) / ${fast ? 12 : 10}.0;
+        let t = (f32(j) + jitter) / f32(steps);
         let at = mix(pixel, goal, t * sqrt(t));
-        if (any(at < vec2<f32>(-0.5)) || any(at > fullSize - 0.5)) { lost[side] += 1.0 / ${fast ? 12 : 10}.0; continue; }
+        if (any(at < vec2<f32>(-0.5)) || any(at > fullSize - 0.5)) { lost[side] += 1.0 / f32(steps); continue; }
         let h = clamp(vec2<i32>(floor((at + 0.5) * 0.5)), vec2<i32>(0), halfSize - 1);
         if (all(h == home)) { continue; }
         let cell = h >> vec2<u32>(2u);
@@ -293,14 +326,18 @@ fn vbaoPackedGather(depthTiles: texture_2d<u32>, aoTiles: texture_2d<u32>, norma
  * pixels must also face a similar way. The ramp is wide because stored normals
  * are only good to a few degrees.
  *
- * With `fast` the window is 9x9, and its checkerboard holds each rotation four times.
+ * With `fast` the window is 9x9, and its checkerboard holds each rotation four times. Tiles
+ * that are thin keep the 5x5 one. A stored 0 is a pixel that was not traced.
  * With `spread` it also returns how far the rotations lie apart, which bounds history.
  */
 export const vbaoPackedBlendSource = (spread: boolean, fast: boolean) => `
-fn vbaoPackedBlend${spread ? 'Spread' : ''}(place: u32, halfPixel: vec2<f32>, P: vec3<f32>, N: vec3<f32>, code: u32, fullSize: vec2<f32>, proj: vec4<f32>) -> ${spread ? 'vec2<f32>' : 'f32'} {
+fn vbaoPackedBlend${spread ? 'Spread' : ''}(place: u32, halfPixel: vec2<f32>, P: vec3<f32>, N: vec3<f32>, code: u32, ${fast ? 'thin: bool, ' : ''}fullSize: vec2<f32>, proj: vec4<f32>) -> ${spread ? 'vec2<f32>' : 'f32'} {
   // A centered window. Its border counts half, so each rotation counts equally.
-  let first = vec2<i32>(floor(halfPixel)) - ${fast ? 4 : 2};
-  let corner = (place & 3u) + ${fast ? 12 : 8}u * (place >> 2u);
+  let reach = ${fast ? 'select(4, 2, thin)' : '2'};
+  let size = u32(2 * reach + 1);
+  let rim = u32(2 * reach - 1);
+  let first = vec2<i32>(floor(halfPixel)) - reach;
+  let corner = (place & 3u) + ${fast ? 12 : 8}u * (place >> 2u)${fast ? ' + select(0u, 26u, thin)' : ''};
   let depth = -P.z;
   // In units of depth: a pixel at depth z lies z * (level + slope . pixel) - rest off the plane.
   let scale = 1.0 / depth;
@@ -312,16 +349,17 @@ fn vbaoPackedBlend${spread ? 'Spread' : ''}(place: u32, halfPixel: vec2<f32>, P:
   var looseSum = 0.0;
   var looseMass = 1e-9;
   ${spread ? 'var squares = 0.0;' : ''}
-  for (var y = 0u; y < ${fast ? 9 : 5}u; y++) {
-    let rowShare = select(1.0, 0.5, (y & ${fast ? 7 : 3}u) == 0u);
-    for (var x = ${fast ? '(y + u32(first.x + first.y)) & 1u; x < 9u; x += 2u' : '0u; x < 5u; x++'}) {
+  for (var y = 0u; y < size; y++) {
+    let rowShare = select(1.0, 0.5, (y & rim) == 0u);
+    for (var x = ${fast ? 'select((y + u32(first.x + first.y)) & 1u, 0u, thin); x < size; x += select(2u, 1u, thin)' : '0u; x < size; x++'}) {
       let at = corner + x + ${fast ? 12 : 8}u * y;
       let z = vbaoNearDepth[at];
       let near = z * scale - 1.0;
       if (abs(near) > 0.14) { continue; }
-      let share = rowShare * select(1.0, 0.5, (x & ${fast ? 7 : 3}u) == 0u);
+      let share = rowShare * select(1.0, 0.5, (x & rim) == 0u);
       let word = vbaoNearWord[at];
       let ao = f32(word & 255u);
+      ${fast ? 'if (thin && ao == 0.0) { continue; }' : ''}
       let off = z * scale * (dot(vbaoPackedFullPixel(first + vec2<i32>(vec2<u32>(x, y)), fullSize), slope) + level) - rest;
       let loose = share / (1.0 + 4000.0 * near * near);
       looseSum += loose * ao;
