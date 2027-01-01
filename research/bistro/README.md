@@ -154,6 +154,37 @@ synthetic seeds 701 to 708:
 
 Per-view numbers and cameras are in [flicker.json](flicker.json).
 
+## History
+
+With a `velocity` texture from the scene pass, Packed reuses previous frames. This is a
+separate mode: every other table here is one frame on its own. Pass rules were written
+first, values were picked on the training views, and twelve new views were scored once.
+
+- Camera test: 0.3° and 1 cm per frame, scored after 12 frames.
+- Object test: a 0.5 m box slides 4 cm per frame. Error against ray tracing with the box,
+  near its path.
+
+| Lower is better | Packed | Packed, history | CORTAO | CORTAO, history | GTAO |
+|---|---:|---:|---:|---:|---:|
+| Flicker, ×1000 | 10.2 | 4.5 | 14.3 | 3.1 | 7.8 |
+| RMSE, camera moving | 0.125 | 0.124 | 0.165 | 0.166 | 0.170 |
+| RMSE, object moving | 0.107 | 0.108 | 0.138 | 0.139 | 0.161 |
+
+- Flicker falls on all twelve views, by 47 to 61%, and is below GTAO on all twelve.
+- CORTAO with history is steadier on every view, with a third more error.
+- The moving box costs 1.0% in error. The worst view goes from 0.025 to 0.031.
+- A hard camera cut without a reset leaves no trace on the three views tried.
+- It works with the wider frame, checked on two views.
+- Letting history stray further cuts more flicker, but leaves AO behind the box. Changing
+  the sample pattern each frame gained nothing, so it stays fixed.
+- AO takes about 7% longer on a software renderer, and the scene also has to write
+  velocity, which was not timed.
+
+Not tested: skinned or morphing objects, objects moving in depth, and camera jitter for
+TAA. Design and limits are in
+[ADR-018](../../openspec/adr/ADR-018-packed-history.md), per-view numbers in
+[history.json](history.json).
+
 ## Wider frame
 
 `GuardBandPassNode` draws the scene a little past each screen edge. Packed reads that

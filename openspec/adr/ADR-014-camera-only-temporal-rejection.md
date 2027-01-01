@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted
+Accepted. Amended for `VBAOPackedNode` by ADR-018.
 
 ## Context
 

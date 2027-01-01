@@ -4385,4 +4385,6 @@ GPU gates deferred to `sdd-verify` phase. REJECT triggers: visual regression, ti
 | packed, hidden directions judged per pixel (2026-12-31) | 0.0809 | 0.1032 | 0.1252 | 0.0196 | 4.15 MB |
 | packed, centered blend window (2026-12-31) | 0.0812 | 0.1036 | 0.1251 | 0.0184 | 4.15 MB |
 
+Packed with history (2027-01-01) is a separate mode, scored on moving cameras and objects in `research/bistro/README.md`, section History.
+
 Run on a software GPU (SwiftShader), so there is no valid timing yet. GPU timing and pinned-camera captures are **PENDING**.
