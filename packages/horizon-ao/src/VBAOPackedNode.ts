@@ -103,9 +103,10 @@ export interface VBAOPackedNodeOptions extends VBAONodeOptions {
    */
   readonly fade?: number
   /**
-   * Traces half as many pixels, with fewer samples, and blends over a wider window. It takes
-   * about 40% less time on a software renderer and costs a few percent of accuracy, more on
-   * thin objects, and flickers more. `velocity` takes that flicker out again. Default false.
+   * Traces half as many pixels, with fewer samples, and blends over a wider window, except in
+   * tiles that show something thin. It takes about 30% less time on a software renderer, less
+   * where much is thin. It costs a few percent of accuracy and flickers more, which `velocity`
+   * takes out again. Default false.
    */
   readonly fast?: boolean
 }
