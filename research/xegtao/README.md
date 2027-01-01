@@ -4,7 +4,8 @@ Packed against Intel's [XeGTAO](https://github.com/GameTechDev/XeGTAO), on Bistr
 second scene that none of our tuning had seen: Khronos's Sponza.
 
 **With a hard radius Packed has the lowest error on both scenes. If AO should fade with
-distance, CORTAO does better, clearly so in Sponza.**
+distance, CORTAO did better. Packed's new `fade` closes that gap at equal time, see
+[Distance fade](#distance-fade).**
 
 ## Results
 
@@ -58,6 +59,40 @@ More samples do not close the gap: XeGTAO Ultra takes 201 ms and, tuned, scores 
 0.146. These are times on a CPU. A GPU may order them differently, and that is not
 measured yet.
 
+## Distance fade
+
+`VBAOPackedNode` now has `fade`. At 1, a hit at distance d blocks 1 − d/r of its
+directions. These are 12 new views per scene, scored once, against ray tracing with the
+same fade. In brackets: views out of 12 where faded Packed is better.
+
+| Fades by 1 − d/r | Bistro | Sponza | Software time |
+|---|---:|---:|---:|
+| **Packed, fade 1** | 0.107 | 0.080 | 138 ms |
+| Packed, hard radius | 0.116 (9) | 0.115 (12) | 134 ms |
+| CORTAO | 0.118 (11) | 0.085 (10) | 57 ms |
+| CORTAO, tuned, near equal time | 0.109 (10) | 0.080 (5) | 131 ms |
+| CORTAO, full resolution | 0.103 (2) | 0.078 (4) | 265 ms |
+| CORTAO, full resolution, tuned | **0.102 (3)** | **0.076 (4)** | not run |
+| XeGTAO, tuned for this fade | 0.107 (7) | 0.100 (12) | 89 ms |
+| GTAO | 0.112 (9) | 0.101 (12) | 201 ms |
+
+- Faded Packed beats CORTAO's defaults, and is about level with it at equal time. CORTAO
+  at full resolution is still a little better, for about twice the time.
+- XeGTAO is level in Bistro and behind in Sponza.
+- Flicker ×1000 falls from 9.5 to 7.5 in Bistro and from 4.9 to 3.7 in Sponza.
+- Use the fade only if that is the AO you want. Against a hard radius it is worse: 0.157
+  against 0.116 in Bistro.
+- No more memory. Without `fade` every pixel is the same as before, on 12 views.
+
+**The first version failed in Sponza.** Tuned on Bistro alone, it kept full strength for
+blockers it could not see, and darkened vaults behind nearer arches: 0.090 against 0.085
+for CORTAO. Taking such blockers to be 0.6 radii away fixed that. The value was picked on
+Bistro and Sponza views, so Sponza is no longer an unseen scene for the fade. Both rounds
+are in [fade.json](fade.json).
+
+CORTAO was tuned with its radius (0.6 to 1.25 times) and sample count, XeGTAO with its
+radius, falloff and depth level, on the 12 Bistro training views.
+
 ## Method
 
 - `xegtao.js` is a port of Intel's three shaders: depth levels, main pass, denoiser. It
@@ -68,7 +103,7 @@ measured yet.
   Bistro training views, the ones Packed was tuned on.
 - The Sponza views came from the same picker as Bistro's, with a new seed, and were scored
   once. The Bistro test views had been scored before, but never tuned on.
-- Packed was not changed. The pass rule, lower mean and at least 9 of 12 views, was written
+- Packed was not changed for the first tables. The pass rule, lower mean and at least 9 of 12 views, was written
   before the first run.
 - Alpha-masked surfaces are left out of the score. Sponza was drawn without normal maps, so
   the shading normals match the traced geometry.

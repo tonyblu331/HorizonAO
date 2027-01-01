@@ -23,5 +23,8 @@ const ao = vbaoPacked(depthNode, normalNode, camera, { radius: 1, inline: true }
 pipeline.outputNode = vec4(color.rgb.mul(ao), 1)
 ```
 
+By default everything inside `radius` counts in full. `fade: 1` makes things count less the
+further away they are, down to nothing at `radius`. Values between mix the two.
+
 The package is not published to npm and is not release-ready. See
 `openspec/adr/ADR-015-release-gap-closure-verdict.md`.

@@ -76,6 +76,21 @@ describe('VBAOPackedNode', () => {
   })
 })
 
+describe('fade', () => {
+  const make = (fade?: number) =>
+    new VBAOPackedNode(...inputs, new PerspectiveCamera(), fade === undefined ? {} : { fade })
+
+  it('is off by default and stays between 0 and 1', () => {
+    expect([undefined, 0, 0.5, 1, 7, -1].map((f) => make(f).fade.value)).toEqual([
+      0, 0, 0.5, 1, 1, 0,
+    ])
+  })
+
+  it('weighs only sectors no nearer sample has covered', () => {
+    expect(kernelSource).toContain('countOneBits(mask & ~before)) * (1.0 - fade *')
+  })
+})
+
 describe('inline', () => {
   const make = (inline: boolean) =>
     new VBAOPackedNode(...inputs, new PerspectiveCamera(), inline ? { inline } : {})

@@ -116,6 +116,9 @@ const BLOCKED_HIDDEN = 0.7
 const BLOCKED_PASSED = 0.1
 const BLOCKED_OFFSCREEN = 0.1
 
+/** With `fade`: how far away a hidden blocker is taken to be, in radii. Its real distance is unknown. */
+const HIDDEN_DISTANCE = 0.6
+
 /** Most frames that history counts for. */
 const HISTORY_FRAMES = 12
 /** How far history may stray from this frame, in standard deviations of the rotations. */
@@ -125,10 +128,14 @@ const HISTORY_BRIEF = 1
 /** Full-res pixels, and share of depth, a surface may drift from the camera's own motion. */
 const HISTORY_STILL = [0.1, 0.003] as const
 
-/** Sky visibility for one half-res pixel: 2 slices, 2 sides, 10 steps. */
-export const vbaoPackedTraceFn = wgslFn(
-  `
-fn vbaoPackedTrace(tiles: texture_2d<u32>, halfPixel: vec2<f32>, pixel: vec2<f32>, P: vec3<f32>, N: vec3<f32>, fullSize: vec2<f32>, proj: vec4<f32>, radius: f32, thickness: f32) -> f32 {
+/**
+ * Sky visibility for one half-res pixel: 2 slices, 2 sides, 10 steps.
+ *
+ * With `fade`, a hit at distance d blocks 1 - fade * d / radius of its directions. Samples go
+ * outward, so the first one to cover a sector is the nearest hit in that direction.
+ */
+const traceSource = (fade: boolean) => `
+fn vbaoPackedTrace${fade ? 'Fade' : ''}(tiles: texture_2d<u32>, halfPixel: vec2<f32>, pixel: vec2<f32>, P: vec3<f32>, N: vec3<f32>, fullSize: vec2<f32>, proj: vec4<f32>, radius: f32, thickness: f32${fade ? ', fade: f32' : ''}) -> f32 {
   var order = array<f32, 16>(0.0, 8.0, 2.0, 10.0, 12.0, 4.0, 14.0, 6.0, 3.0, 11.0, 1.0, 9.0, 15.0, 7.0, 13.0, 5.0);
   let home = vec2<i32>(halfPixel);
   let halfSize = vec2<i32>(ceil(fullSize * 0.5));
@@ -159,6 +166,7 @@ fn vbaoPackedTrace(tiles: texture_2d<u32>, halfPixel: vec2<f32>, pixel: vec2<f32
     let total = cg + sg * atan2(sg, cg);
     let norm = 0.5 / total;
     var mask = 0u;
+    ${fade ? 'var blocked = 0.0;' : ''}
     var maybe = 0u;
     // Of those, the ones a later sample shows to be clear.
     var passed = 0u;
@@ -218,6 +226,7 @@ fn vbaoPackedTrace(tiles: texture_2d<u32>, halfPixel: vec2<f32>, pixel: vec2<f32
         let u0 = min(a, b);
         let u1 = max(a, b);
         let wide = (u1 - u0) * 32.0;
+        ${fade ? 'let before = mask;' : ''}
         if (wide >= 1.0) {
           let k0 = u32(ceil(u0 * 32.0 - 0.5));
           let k1 = u32(floor(u1 * 32.0 - 0.5) + 1.0);
@@ -225,16 +234,18 @@ fn vbaoPackedTrace(tiles: texture_2d<u32>, halfPixel: vec2<f32>, pixel: vec2<f32
         } else if (wide > 1e-5 && fract(jitter + f32(j) * 0.618034) < wide) {
           mask |= 1u << u32(clamp(floor((u0 + u1) * 16.0), 0.0, 31.0));
         }
+        ${fade ? 'blocked += f32(countOneBits(mask & ~before)) * (1.0 - fade * min(sqrt(d2) / radius, 1.0));' : ''}
       }
     }
     let free = vec2<f32>(f32(countOneBits(~mask & ~low)), f32(countOneBits(~mask & low)));
-    open += (1.0 - (f32(countOneBits(mask)) + ${BLOCKED_HIDDEN} * f32(countOneBits(maybe & ~mask & ~passed)) + ${BLOCKED_PASSED} * f32(countOneBits(maybe & ~mask & passed)) + ${BLOCKED_OFFSCREEN} * dot(free, lost)) / 32.0) * len * total;
+    open += (1.0 - (${fade ? 'blocked' : 'f32(countOneBits(mask))'} + (${BLOCKED_HIDDEN} * f32(countOneBits(maybe & ~mask & ~passed)) + ${BLOCKED_PASSED} * f32(countOneBits(maybe & ~mask & passed)))${fade ? ` * (1.0 - fade * ${HIDDEN_DISTANCE})` : ''} + ${BLOCKED_OFFSCREEN} * dot(free, lost)) / 32.0) * len * total;
     mass += len * total;
   }
   return open / max(mass, 1e-4);
-}`,
-  [vbaoPackedAreaFn, vbaoTileDepthDecodeFn, vbaoPackedFullPixelFn] as never,
-)
+}`
+const traceIncludes = [vbaoPackedAreaFn, vbaoTileDepthDecodeFn, vbaoPackedFullPixelFn] as never
+export const vbaoPackedTraceFn = wgslFn(traceSource(false), traceIncludes)
+export const vbaoPackedTraceFadeFn = wgslFn(traceSource(true), traceIncludes)
 
 /**
  * Half-res blend of the 16 rotations around one pixel, held to its own plane.

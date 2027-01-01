@@ -62,6 +62,7 @@ import {
   vbaoPackedBlendSpreadFn,
   vbaoPackedHistoryFn,
   vbaoPackedMergeFn,
+  vbaoPackedTraceFadeFn,
   vbaoPackedTraceFn,
   vbaoPackedUpsampleFn,
   vbaoPackedUpsampleHistoryFn,
@@ -96,6 +97,12 @@ export interface VBAOPackedNodeOptions extends VBAONodeOptions {
    * texture if you blur AO or read it in several passes. Default false.
    */
   readonly inline?: boolean
+  /**
+   * How AO fades with distance: something at distance d blocks 1 - fade * d / radius of the
+   * light. 0 counts everything inside the radius in full, 1 fades to nothing at the radius.
+   * Default 0. `fade` can change later only if it starts above 0.
+   */
+  readonly fade?: number
 }
 
 /** Bytes held by the packed path at one output size, with the final AO texture unless inline. */
@@ -185,9 +192,11 @@ export class VBAOPackedNode extends TempNode<'float'> {
   readonly thickness = uniform(VBAO_DEFAULTS.thickness)
   readonly strength = uniform(VBAO_DEFAULTS.strength)
   readonly contrast = uniform(1)
+  readonly fade = uniform(0)
 
   updateBeforeType = NodeUpdateType.FRAME
 
+  private readonly fades: boolean
   private readonly fullSize = uniform(new Vector2(1, 1))
   /** Pixels of margin on each side of the inputs. */
   private readonly margin = uniform(new Vector2(0, 0))
@@ -251,6 +260,8 @@ export class VBAOPackedNode extends TempNode<'float'> {
     this.thickness.value = settings.thickness
     this.strength.value = settings.strength
     this.contrast.value = settings.contrast
+    this.fade.value = Math.min(1, Math.max(0, options.fade ?? 0))
+    this.fades = this.fade.value > 0
 
     this.projectionInverse = uniform(camera.projectionMatrixInverse)
     this.cameraNear = reference('near', 'float', camera)
@@ -450,7 +461,7 @@ export class VBAOPackedNode extends TempNode<'float'> {
             If(depth.lessThan(float(1)), () => {
               const N = (this.normalNode as any).sample(p).rgb.normalize().toVar('vbaoTraceNormal')
               storeByte(packedNormal, i, (vbaoTileNormalEncodeFn as any)({ n: N }))
-              const raw = (vbaoPackedTraceFn as any)({
+              const raw = ((this.fades ? vbaoPackedTraceFadeFn : vbaoPackedTraceFn) as any)({
                 tiles: tilesDepth,
                 halfPixel: half,
                 pixel,
@@ -460,6 +471,7 @@ export class VBAOPackedNode extends TempNode<'float'> {
                 proj: this.projection,
                 radius: this.radius,
                 thickness: baseThickness,
+                ...(this.fades ? { fade: this.fade } : {}),
               })
               access.assign(
                 float(1).sub(float(1).sub(raw.clamp(0, 1).pow(this.contrast)).mul(this.strength)),
