@@ -227,7 +227,7 @@ Packed cost 134 ms at 640×360 on a software renderer against 56 ms for CORTAO. 
   same picture (mean change 0.00005).
 - **`fast: true`, opt-in:** traces a checkerboard, 1 slice of 12 steps in place of 2 of 10, and
   blends over 9x9. Tiles that show something thin keep Packed's own trace and blend. 84 ms, or
-  95 ms with history.
+  95 ms with history. Without history it now traces 2 slices of 8 steps, see the end of this part.
 
 A tile counts as thin if one of its 4x4 pixels is over 2% nearer, or deeper, than both sides of it
 in its row or column. Without this, fast took 75 ms and lost the most on slats and rails.
@@ -260,7 +260,7 @@ hard radius and no contrast. In brackets: views out of 12 with less error than C
   views in every scene. It passes. Time is close: an earlier, noisier run gave 88 ms.
 - **Time follows the scene.** More thin tiles cost more: 81 ms and 86 ms on the two timed views.
   A frame full of foliage or railings moves toward Packed's own time.
-- **Flicker without history is still the weak spot.** It is 40 to 61% above Packed's, and lower than
+- **Flicker without history was the weak spot.** It is 40 to 61% above Packed's, and lower than
   CORTAO's on 18 of 48 views. So fast is not the default.
 - **With history** it flickers less than plain Packed and CORTAO on all 48 views, with 2.1% more
   error than Packed. History needs a velocity texture, which is not timed.
@@ -275,6 +275,42 @@ hard radius and no contrast. In brackets: views out of 12 with less error than C
 
 Settings were picked on views and synthetic scenes used before. Per-view numbers and cameras are in
 [fast.json](fast.json).
+
+### Less flicker without history
+
+The flicker is noise from too few directions. Halving the samples adds 40 to 50% of it. So without
+`velocity`, fast now traces 2 slices of 8 steps, and each sample counts as 1.5 times thicker, as
+samples further apart step over more. With `velocity`, nothing changed. 12 other new views per scene:
+
+| Flicker ×1000 while moving | Time | Bistro | Sponza | San Miguel | Power Plant |
+|---|---:|---:|---:|---:|---:|
+| Packed | 121 ms | 7.1 | 4.6 | 11.7 | 10.5 |
+| Fast, 1 slice | 86 ms | 11.4 | 7.3 | 16.2 | 13.7 |
+| Fast, 2 slices | 94 ms | 9.1 | 5.3 | 13.1 | 11.6 |
+| CORTAO, without its history | 56 ms | 9.9 | 7.3 | 17.0 | 10.9 |
+
+| Error | Bistro | Sponza | San Miguel | Power Plant |
+|---|---:|---:|---:|---:|
+| Packed | 0.105 | 0.111 | 0.128 | 0.122 |
+| Fast, 1 slice | 0.112 | 0.111 | 0.131 | 0.123 |
+| Fast, 2 slices | 0.113 | 0.115 | 0.133 | 0.125 |
+| CORTAO | 0.144 | 0.138 | 0.169 | 0.183 |
+
+- Flicker is 19% lower, and lower on all 48 views. It is 11 to 27% above Packed's, and below
+  CORTAO's on 35 views.
+- **It costs 8 ms and 2.1% more error.** The first rule, at most 2 ms and 1%, could not be met on
+  used views. The rule set before these views existed was 15% less flicker, below CORTAO's mean in
+  three scenes, 8 ms, and 2% more error. It passes all but the last, by 0.1 points.
+- On 24 new synthetic scenes flicker is 15.6% lower, and error 2.5% lower.
+- With `fade`, flicker is 19% lower and error 2.6% higher. It then beats CORTAO on 9, 6, 12 and 6
+  views, against 9, 9, 12 and 8 for 1 slice.
+- It saves little over history, which takes about 98 ms and flickers far less. Use history where
+  there is a velocity texture.
+- No gain: 32 directions in place of 8, less random spacing along the ray, looser plane weights,
+  and higher shares for hidden directions. Averaging each direction on its own first gave 2 to 4%,
+  not enough for the added code.
+
+Numbers and cameras: [fast-flicker.json](fast-flicker.json).
 
 ## Memory
 
