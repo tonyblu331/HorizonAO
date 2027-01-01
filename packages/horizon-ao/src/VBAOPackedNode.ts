@@ -299,8 +299,6 @@ export class VBAOPackedNode extends TempNode<'float'> {
     const size = renderer.getDrawingBufferSize(drawingSize)
     this.setSize(size.width, size.height)
     if (this.velocityNode !== null) this.startHistoryFrame()
-    const m = this.camera.projectionMatrix.elements
-    this.projection.value.set(m[0] as number, m[5] as number, m[8] as number, m[9] as number)
 
     const passes = [
       [this.packMaterial, this.depthTiles, 'VBAO.Packed.Depth'],
@@ -317,6 +315,8 @@ export class VBAOPackedNode extends TempNode<'float'> {
       quadMesh.name = name
       renderer.setRenderTarget(target)
       quadMesh.render(renderer)
+      // Reading depth is what draws the scene pass, and that may move its camera.
+      if (material === this.packMaterial) this.readCamera()
     }
 
     if (this.velocityNode !== null) {
@@ -338,7 +338,12 @@ export class VBAOPackedNode extends TempNode<'float'> {
     tiles.high.value = this.history[0].textures[1] as Texture
     tiles.previousLow.value = this.history[1].textures[0] as Texture
     tiles.previousHigh.value = this.history[1].textures[1] as Texture
+  }
+
+  private readCamera(): void {
+    const m = this.camera.projectionMatrix.elements
     this.previousProjection.value.copy(this.projection.value)
+    this.projection.value.set(m[0] as number, m[5] as number, m[8] as number, m[9] as number)
     this.toPrevious.value.multiplyMatrices(this.previousView, this.camera.matrixWorld)
   }
 
@@ -450,16 +455,27 @@ export class VBAOPackedNode extends TempNode<'float'> {
     const packedHigh = property('uvec4', 'vbaoPackedHistoryHigh') as any
     // Last frame's (AO, count) for a surface point, found through the app's own velocity.
     const historyAt = (half: any, pixel: any, P: any, N: any) => {
-      const moved = velocity.sample(pixelUv(pixel)).xy.mul(vec2(0.5, -0.5)).mul(fullSize)
+      const speed = velocity.sample(pixelUv(pixel)).xy
+      const moved = speed.mul(vec2(0.5, -0.5)).mul(fullSize)
       const toPrevious = this.toPrevious as any
+      const Q = toPrevious.mul(vec4(P, 1)).xyz.toVar('vbaoBlendBefore')
+      // What the camera alone would give. Without the projection's offset, so TAA jitter cancels.
+      const now = P.xy.div(P.z.negate()).mul((this.projection as any).xy)
+      const jitter = (this.projection as any).zw
+        .sub((this.previousProjection as any).zw)
+        .mul(vec2(0.5, -0.5))
+        .mul(fullSize)
+      const before = Q.xy.div(Q.z.negate()).mul((this.previousProjection as any).xy)
       return (vbaoPackedHistoryFn as any)({
         depthTiles: tiles.previousDepth,
         low: tiles.previousLow,
         high: tiles.previousHigh,
         at: half.sub(moved.mul(0.5)),
+        shift: moved.add(jitter).length(),
+        own: now.sub(before).sub(speed).mul(fullSize).mul(0.5).length(),
         P: (vbaoPackedViewFn as any)({
           pixel: pixel.sub(moved),
-          depth: toPrevious.mul(vec4(P, 1)).z.negate(),
+          depth: Q.z.negate(),
           fullSize,
           proj: this.previousProjection,
         }),
