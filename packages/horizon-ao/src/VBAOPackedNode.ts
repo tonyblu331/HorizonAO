@@ -58,11 +58,9 @@ import {
 } from './vbaoConstants'
 import {
   VBAO_TILE_SPAN,
-  vbaoPackedBlendFn,
-  vbaoPackedBlendSpreadFn,
+  vbaoPackedBlendFns,
   vbaoPackedHistoryFn,
   vbaoPackedMergeFn,
-  vbaoPackedTraceFadeFn,
   vbaoPackedTraceFn,
   vbaoPackedUpsampleFn,
   vbaoPackedUpsampleHistoryFn,
@@ -103,6 +101,12 @@ export interface VBAOPackedNodeOptions extends VBAONodeOptions {
    * Default 0. `fade` can change later only if it starts above 0.
    */
   readonly fade?: number
+  /**
+   * Traces half as many pixels, with fewer samples, and blends over a wider window. It takes
+   * about 40% less time on a software renderer and costs a few percent of accuracy, more on
+   * thin objects, and flickers more. `velocity` takes that flicker out again. Default false.
+   */
+  readonly fast?: boolean
 }
 
 /** Bytes held by the packed path at one output size, with the final AO texture unless inline. */
@@ -167,7 +171,7 @@ function withRawContrast(options: VBAONodeOptions): VBAONodeOptions {
  * 1. pack: 16 half-res depths go into one RGBA32Uint texel
  * 2. trace: 2 slices x 10 steps, rotated over a 4x4 block, 16 AO bytes per texel,
  *    and 16 normals of 8 bits in a second one. Directions the depth buffer cannot
- *    judge count as partly blocked
+ *    judge count as partly blocked. `fast` traces every other pixel, 1 slice x 12 steps
  * 3. blend: a depth and normal aware mix that brings the rotations together
  * 4. resolve: four taps to full resolution, in a texture or, with `inline`, in your shader
  *
@@ -187,6 +191,7 @@ export class VBAOPackedNode extends TempNode<'float'> {
   readonly guardBand: number
   readonly velocityNode: SampleableNode | null
   readonly inline: boolean
+  readonly fast: boolean
 
   readonly radius = uniform(VBAO_DEFAULTS.radius)
   readonly thickness = uniform(VBAO_DEFAULTS.thickness)
@@ -254,6 +259,7 @@ export class VBAOPackedNode extends TempNode<'float'> {
     this.velocityNode = (options.velocity as SampleableNode | undefined) ?? null
 
     this.inline = options.inline ?? false
+    this.fast = options.fast ?? false
 
     const settings = clampVbaoNodeOptions(withRawContrast(options))
     this.radius.value = settings.radius
@@ -441,6 +447,7 @@ export class VBAOPackedNode extends TempNode<'float'> {
       })(),
     )
 
+    const traceFn = vbaoPackedTraceFn(this.fades, this.fast) as any
     const packedNormal = property('uvec4', 'vbaoPackedNormal') as any
     this.traceMaterial.fragmentNode = (outputStruct as any)(
       (Fn as any)(() => {
@@ -461,21 +468,26 @@ export class VBAOPackedNode extends TempNode<'float'> {
             If(depth.lessThan(float(1)), () => {
               const N = (this.normalNode as any).sample(p).rgb.normalize().toVar('vbaoTraceNormal')
               storeByte(packedNormal, i, (vbaoTileNormalEncodeFn as any)({ n: N }))
-              const raw = ((this.fades ? vbaoPackedTraceFadeFn : vbaoPackedTraceFn) as any)({
-                tiles: tilesDepth,
-                halfPixel: half,
-                pixel,
-                P: viewPosition(p, depth),
-                N,
-                fullSize,
-                proj: this.projection,
-                radius: this.radius,
-                thickness: baseThickness,
-                ...(this.fades ? { fade: this.fade } : {}),
-              })
-              access.assign(
-                float(1).sub(float(1).sub(raw.clamp(0, 1).pow(this.contrast)).mul(this.strength)),
-              )
+              const trace = () => {
+                const raw = traceFn({
+                  tiles: tilesDepth,
+                  halfPixel: half,
+                  pixel,
+                  P: viewPosition(p, depth),
+                  N,
+                  fullSize,
+                  proj: this.projection,
+                  radius: this.radius,
+                  thickness: baseThickness,
+                  ...(this.fades ? { fade: this.fade } : {}),
+                })
+                access.assign(
+                  float(1).sub(float(1).sub(raw.clamp(0, 1).pow(this.contrast)).mul(this.strength)),
+                )
+              }
+              // The blend fills the other half of the checkerboard.
+              if (this.fast) If(half.x.add(half.y).mod(2).lessThan(0.5), trace)
+              else trace()
             })
             storeUnit(packed, i, access)
           },
@@ -519,11 +531,18 @@ export class VBAOPackedNode extends TempNode<'float'> {
       }).mul(this.historyReady)
     }
 
+    const { gather, blend: blendFn } = vbaoPackedBlendFns(velocity !== null, this.fast) as any
     const blend = (Fn as any)(() => {
       const packed = uvec4(0).toVar('vbaoPackedBlended') as any
       if (velocity !== null) packedHigh.assign(uvec4(0))
       const cell = ivec2(floor(screenCoordinate.xy) as any)
-      const depths = tilesDepth.load(cell).toVar('vbaoBlendDepths')
+      const depths = gather({
+        depthTiles: tilesDepth,
+        aoTiles: tilesAo,
+        normalTiles: tilesNormal,
+        cell,
+        fullSize,
+      }).toVar('vbaoBlendDepths')
       const normals = tilesNormal.load(cell).toVar('vbaoBlendNormals')
       ;(Loop as any)({ start: int(0), end: int(16), type: 'int', condition: '<' }, ({ i }: any) => {
         const half = blockPixel(i).toVar('vbaoBlendHalf')
@@ -535,9 +554,7 @@ export class VBAOPackedNode extends TempNode<'float'> {
           const P = (vbaoPackedViewFn as any)({ pixel, depth: z, fullSize, proj: this.projection })
           const N = (vbaoTileNormalDecodeFn as any)({ tile: normals, i: uint(i) })
           const inputs = {
-            depthTiles: tilesDepth,
-            aoTiles: tilesAo,
-            normalTiles: tilesNormal,
+            place: uint(i),
             halfPixel: half,
             P: P.toVar('vbaoBlendP'),
             N: N.toVar('vbaoBlendN'),
@@ -551,11 +568,11 @@ export class VBAOPackedNode extends TempNode<'float'> {
             fullSize,
             proj: this.projection,
           }
-          if (velocity === null) access.x.assign((vbaoPackedBlendFn as any)(inputs))
+          if (velocity === null) access.x.assign(blendFn(inputs))
           else {
             access.assign(
               (vbaoPackedMergeFn as any)({
-                now: (vbaoPackedBlendSpreadFn as any)(inputs),
+                now: blendFn(inputs),
                 old: historyAt(half, pixel, inputs.P, inputs.N),
               }),
             )

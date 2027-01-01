@@ -26,5 +26,16 @@ pipeline.outputNode = vec4(color.rgb.mul(ao), 1)
 By default everything inside `radius` counts in full. `fade: 1` makes things count less the
 further away they are, down to nothing at `radius`. Values between mix the two.
 
+`fast: true` traces every other pixel with fewer samples. It costs a few percent of accuracy,
+more on thin things such as rails, and flickers more on its own, so pair it with `velocity`:
+
+```ts
+const ao = vbaoPacked(depthNode, normalNode, camera, {
+  radius: 1,
+  fast: true,
+  velocity: scenePass.getTextureNode('velocity'),
+})
+```
+
 The package is not published to npm and is not release-ready. See
 `openspec/adr/ADR-015-release-gap-closure-verdict.md`.
